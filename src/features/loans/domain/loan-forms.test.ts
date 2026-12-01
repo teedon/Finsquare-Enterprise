@@ -7,9 +7,11 @@ import {
   composeAddress,
   extractSubmission,
   GUARANTOR_FIELDS,
+  newForm,
   systemSteps,
+  syncFormWithProduct,
 } from "./loan-forms"
-import { buildPublicPayload } from "./public-application"
+import { buildPublicForm, buildPublicPayload } from "./public-application"
 
 const product: LoanProduct = {
   id: "lp-1",
@@ -31,16 +33,30 @@ const product: LoanProduct = {
   requiresGuarantor: true,
   guarantorsRequired: 2,
   applicationType: "Both",
+  disbursementDestination: "External Account",
   allowExternalGuarantors: true,
   requireGuarantorVerification: false,
   requireGuarantorDocuments: false,
-  eligibility: { minMembershipMonths: 0, minSavingsBalance: 0, blockIfOverdueLoan: false, requireKyc: false },
+  eligibility: { minMembershipMonths: 0, minSavingsBalance: 0, blockIfOverdueLoan: false, requireKyc: true },
   status: "Active",
   updatedAt: "",
 }
 
+/** A product with every conditional section switched off. */
+const bare: LoanProduct = {
+  ...product,
+  requiresGuarantor: false,
+  guarantorsRequired: 0,
+  disbursementDestination: "Member Wallet",
+  applicationType: "Internal",
+  eligibility: { ...product.eligibility, requireKyc: false },
+}
+
 const personalFields = systemSteps().find((step) => step.kind === "personal")!.fields
 const personal = (key: string) => personalFields.find((field) => field.systemField === key)
+const kinds = (steps: { kind: string }[]) => steps.map((step) => step.kind)
+const loanFieldKeys = (steps: ReturnType<typeof systemSteps>) =>
+  steps.find((step) => step.kind === "loan")!.fields.map((field) => field.systemField)
 
 const requiredPersonal = {
   "sys-firstName": "Ada",
@@ -152,8 +168,88 @@ describe("the loan personal step", () => {
   })
 })
 
+describe("form sections follow the product", () => {
+  it("has no guarantors step when the product does not require guarantors", () => {
+    expect(kinds(systemSteps())).not.toContain("guarantors")
+    expect(kinds(newForm(bare).versions[0].steps)).not.toContain("guarantors")
+  })
+
+  it("adds the guarantors step only when asked", () => {
+    expect(kinds(systemSteps({ guarantors: true }))).toContain("guarantors")
+  })
+
+  it("adds an identity step with the document uploads when KYC is required", () => {
+    const steps = systemSteps({ kyc: true })
+    expect(kinds(steps)).toContain("kyc")
+    const fields = steps.find((step) => step.kind === "kyc")!.fields
+    expect(fields.map((field) => field.systemField)).toEqual(["kycIdType", "kycIdNumber", "kycNationalId", "kycPassportPhoto"])
+    expect(fields.filter((field) => field.type === "file").map((field) => field.label)).toEqual([
+      "National ID",
+      "Passport photograph",
+    ])
+  })
+
+  it("no longer prints National ID in the general documents step", () => {
+    const documents = systemSteps().find((step) => step.kind === "documents")!.fields
+    expect(documents.map((field) => field.label)).not.toContain("National ID")
+  })
+
+  it("asks for the payout account only for an external destination", () => {
+    expect(loanFieldKeys(systemSteps())).not.toContain("bankName")
+    expect(loanFieldKeys(systemSteps({ payoutAccount: true }))).toEqual(
+      expect.arrayContaining(["bankName", "accountNumber"]),
+    )
+  })
+
+  it("builds a new form with exactly the product's sections", () => {
+    const steps = newForm(bare).versions[0].steps
+    expect(kinds(steps)).toEqual(["personal", "loan", "documents", "review"])
+    const full = kinds(newForm(product).versions[0].steps)
+    expect(full).toEqual(["personal", "kyc", "loan", "documents", "guarantors", "review"])
+  })
+})
+
+describe("syncFormWithProduct", () => {
+  const base = newVersion(1, "Draft", systemSteps())
+
+  it("adds the sections a newly enabled rule asks for", () => {
+    const synced = syncFormWithProduct(product, base)
+    expect(kinds(synced.steps)).toEqual(["personal", "kyc", "loan", "documents", "guarantors", "review"])
+    expect(loanFieldKeys(synced.steps)).toEqual(expect.arrayContaining(["bankName", "accountNumber"]))
+  })
+
+  it("removes them again when the rules are switched off", () => {
+    const withAll = syncFormWithProduct(product, base)
+    const stripped = syncFormWithProduct(bare, withAll)
+    expect(kinds(stripped.steps)).toEqual(["personal", "loan", "documents", "review"])
+    expect(loanFieldKeys(stripped.steps)).not.toContain("bankName")
+  })
+
+  it("is idempotent", () => {
+    const once = syncFormWithProduct(product, base)
+    const twice = syncFormWithProduct(product, once)
+    expect(twice.steps.map((step) => step.kind)).toEqual(once.steps.map((step) => step.kind))
+    expect(loanFieldKeys(twice.steps).filter((key) => key === "bankName")).toHaveLength(1)
+  })
+
+  it("leaves the administrator's own steps and questions alone", () => {
+    const custom = {
+      id: "step-custom",
+      kind: "custom" as const,
+      type: "custom" as const,
+      title: "Business details",
+      order: 2,
+      fields: [{ id: "q-1", type: "short_text" as const, label: "Business name", required: true, order: 0 }],
+    }
+    const version = newVersion(1, "Draft", systemSteps({ custom: [custom] }))
+    const stripped = syncFormWithProduct(bare, version)
+    expect(stripped.steps.some((step) => step.id === "step-custom")).toBe(true)
+    expect(stripped.steps.find((step) => step.id === "step-custom")!.fields[0].label).toBe("Business name")
+  })
+})
+
 describe("extractSubmission", () => {
-  const version = newVersion(1, "Published", systemSteps())
+  const version = newVersion(1, "Published", systemSteps({ guarantors: true, kyc: true, payoutAccount: true }))
   const guarantors = {
     [slotKey("sys-g_name", 0)]: "Ibrahim Sani",
     [slotKey("sys-g_phone", 0)]: "+2348030001122",
@@ -194,10 +290,49 @@ describe("extractSubmission", () => {
     expect(submission.guarantors).toHaveLength(2)
     expect(submission.guarantors.map((entry) => entry.amount)).toEqual([200_000, 200_000])
   })
+
+  it("carries the payout destination and account", () => {
+    const submission = extractSubmission(
+      version,
+      { ...requiredPersonal, ...guarantors, "sys-bankName": "9PSB", "sys-accountNumber": "0123456789" },
+      product,
+      [] as Borrower[],
+    )
+    expect(submission.disbursement).toEqual({ destination: "External Account", bankName: "9PSB", accountNumber: "0123456789" })
+  })
+
+  it("records no payout account for a member wallet product", () => {
+    const submission = extractSubmission(version, { ...requiredPersonal, ...guarantors }, bare, [] as Borrower[])
+    expect(submission.disbursement.destination).toBe("Member Wallet")
+    expect(submission.disbursement.accountNumber).toBeUndefined()
+  })
+
+  it("counts identity uploads among the documents", () => {
+    const submission = extractSubmission(
+      version,
+      {
+        ...requiredPersonal,
+        ...guarantors,
+        "sys-kycIdType": "National ID (NIN)",
+        "sys-kycIdNumber": "12345678901",
+        "sys-kycNationalId": { fileName: "nin.pdf", uploadedAt: "2025-02-01" },
+        "sys-kycPassportPhoto": { fileName: "me.png", uploadedAt: "2025-02-01" },
+      },
+      product,
+      [] as Borrower[],
+    )
+    expect(submission.documents).toEqual(expect.arrayContaining(["National ID", "Passport photograph"]))
+    expect(submission.identity).toEqual({ type: "National ID (NIN)", number: "12345678901" })
+  })
+
+  it("does not invent guarantors when the product needs none", () => {
+    const submission = extractSubmission(version, { ...requiredPersonal, ...guarantors }, bare, [] as Borrower[])
+    expect(submission.guarantors).toEqual([])
+  })
 })
 
 describe("buildPublicPayload", () => {
-  const version = newVersion(1, "Published", systemSteps())
+  const version = newVersion(1, "Published", systemSteps({ payoutAccount: true }))
 
   it("sends the split name and the composed address", () => {
     const payload = buildPublicPayload(version, product, requiredPersonal)
@@ -214,5 +349,72 @@ describe("buildPublicPayload", () => {
     expect(payload.systemFields.firstName).toBe("Ada")
     expect(payload.systemFields.lastName).toBe("Nwosu")
     expect(payload.systemFields.address).toBe("12 Market Road")
+  })
+
+  it("sends the payout account when the loan type pays to a bank", () => {
+    const payload = buildPublicPayload(version, product, {
+      ...requiredPersonal,
+      "sys-bankName": "9PSB",
+      "sys-accountNumber": "0123456789",
+    })
+    expect(payload.payoutAccount).toEqual({ bankName: "9PSB", accountNumber: "0123456789" })
+  })
+
+  it("sends no payout account for a member wallet loan type", () => {
+    const payload = buildPublicPayload(version, bare, requiredPersonal)
+    expect(payload.payoutAccount).toBeUndefined()
+  })
+
+  it("reads the NIN from the identity step", () => {
+    const payload = buildPublicPayload(version, product, {
+      ...requiredPersonal,
+      "sys-kycIdType": "National ID (NIN)",
+      "sys-kycIdNumber": "12345678901",
+    })
+    expect(payload.systemFields.nin).toBe("12345678901")
+  })
+})
+
+describe("buildPublicForm", () => {
+  const dto = {
+    id: "frm-1",
+    name: "Business Loan",
+    shareToken: "abc",
+    mfiName: "Lagos Farmers Cooperative",
+    mfiLogo: null,
+    steps: [],
+    loanType: {
+      id: "lt-1",
+      name: "Business Loan",
+      description: null,
+      minAmount: 10_000,
+      maxAmount: 500_000,
+      minDuration: 1,
+      maxDuration: 12,
+      durationUnit: "MONTHS",
+      interestRate: 5,
+    },
+  }
+
+  it("builds a product that pays to a bank account by default", () => {
+    const built = buildPublicForm(dto)!
+    expect(built.product.disbursementDestination).toBe("External Account")
+  })
+
+  it("leaves the guarantor step out unless the loan type uses external guarantors", () => {
+    expect(buildPublicForm(dto)!.version.steps.some((s) => s.kind === "guarantors")).toBe(false)
+    const guarded = buildPublicForm({
+      ...dto,
+      loanType: { ...dto.loanType, requiresGuarantor: true, guarantorType: "EXTERNAL", guarantorCount: 2 },
+    })!
+    expect(guarded.version.steps.some((s) => s.kind === "guarantors")).toBe(true)
+  })
+
+  it("drops uploads the public endpoint cannot accept", () => {
+    const built = buildPublicForm({ ...dto, loanType: { ...dto.loanType, requiresKyc: true } })!
+    expect(built.version.steps.some((s) => s.kind === "documents")).toBe(false)
+    const kyc = built.version.steps.find((s) => s.kind === "kyc")
+    expect(kyc?.fields.some((field) => field.type === "file")).toBe(false)
+    expect(kyc?.fields.map((field) => field.systemField)).toEqual(["kycIdType", "kycIdNumber"])
   })
 })

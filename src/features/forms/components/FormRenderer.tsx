@@ -36,6 +36,10 @@ export interface LoanFormConfig {
   requireGuarantorDocuments: boolean
   allowExternalGuarantors: boolean
   requireGuarantorVerification: boolean
+  /** The loan type requires a verified identity, so its identity step is shown. */
+  eligibility: { requireKyc: boolean }
+  /** `Member Wallet` pays into the applicant's wallet; `External Account` needs bank details. */
+  disbursementDestination: "Member Wallet" | "External Account"
 }
 
 export function FieldInput({ field, value, onChange, options }: { field: FormField; value: FormResponseValue | undefined; onChange: (v: FormResponseValue) => void; options?: string[] }) {
@@ -108,7 +112,17 @@ interface RendererProps {
 }
 
 export function FormRenderer({ version, audience, members, loan, guarantorDocFields, onSubmit, submittedBody }: RendererProps) {
-  const steps = useMemo(() => version.steps.filter((s) => s.kind !== "guarantors" || (loan?.requiresGuarantor ?? false)), [version, loan?.requiresGuarantor])
+  // Sections follow the product's rules, so a form published before a rule changed still renders
+  // only what the loan type actually asks for.
+  const needsGuarantors = loan?.requiresGuarantor ?? false
+  const needsIdentity = loan?.eligibility.requireKyc ?? false
+  const steps = useMemo(
+    () =>
+      version.steps.filter(
+        (s) => (s.kind !== "guarantors" || needsGuarantors) && (s.kind !== "kyc" || needsIdentity),
+      ),
+    [version, needsGuarantors, needsIdentity],
+  )
   const [i, setI] = useState(0)
   const [values, setValues] = useState<Values>({})
   const [error, setError] = useState("")
@@ -150,6 +164,11 @@ export function FormRenderer({ version, audience, members, loan, guarantorDocFie
       const a = num(values["sys-loanAmount"]), d = num(values["sys-duration"])
       if (a < loan.minAmount || a > loan.maxAmount) return `Amount must be between ${money(loan.minAmount)} and ${money(loan.maxAmount)}`
       if (d < loan.minDuration || d > loan.maxDuration) return `Duration must be ${loan.minDuration}–${loan.maxDuration} ${loan.durationUnit.toLowerCase()}`
+      // An external payout is only usable with both parts of the destination account.
+      if (loan.disbursementDestination === "External Account") {
+        if (!str(values["sys-bankName"]).trim()) return "Bank name is required"
+        if (!/^\d{10}$/.test(str(values["sys-accountNumber"]).trim())) return "Enter a 10-digit account number"
+      }
     }
     return ""
   }
