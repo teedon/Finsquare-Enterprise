@@ -9,6 +9,11 @@ Code: `src/features/wallet/`. Pattern: components → `hooks` → `services/wall
 - Loan disbursements are initiated from **Loans**, not Wallet.
 - Contributions move money through these wallets: a wallet-method payment **debits** the contributor's member wallet, and a completed payout **credits** the recipient's wallet (`contributions.service.ts` calls `walletService.spend` / `credit`).
 
+## The wallet exists from sign-up
+A new community has a wallet from the moment it is created; it is **not** unlocked by uploading verification documents. When the backend reports no wallet yet (`account.id === "pending"`), the Overview offers a single thing: set a four-digit transaction PIN (`POST /wallet/setup`). The copy says plainly that the wallet is ready and that a **corporate account for live money movement** is opened after compliance — it never asks for corporate documents and never links to a corporate form.
+
+Verification is therefore a *capability* question, not a provisioning one: `environmentFor(corporateAccountStatus)` keeps the workspace in `demo` (simulated money) until compliance is verified. See `compliance.md` and `onboarding.md`.
+
 ## Views
 `wallet` (Overview: balance, Fund wallet, Transfer, recent transactions, links), `wallets` (branch wallets), `wallet-transactions` (search, filters, CSV/PDF export, detail drawer with audit and reverse), `wallet-access` (Access, Limits, Approval rules, Audit trail).
 

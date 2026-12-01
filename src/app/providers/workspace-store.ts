@@ -3,9 +3,9 @@ import type { CommunityMembership } from "@/features/communities/types"
 import type { Session } from "@/features/auth/types"
 import { env } from "@/app/config/env"
 import { DEFAULT_ENABLED_MODULES } from "@/app/config/module-registry"
-import { complianceDocumentsMock } from "@/features/compliance/mocks/compliance.mock"
+import { emptyComplianceApplication, type ComplianceApplication } from "@/features/compliance/types/compliance-application.types"
 import { SEED_ORGANIZATION_ID } from "@/lib/tenancy/seed-tenant"
-import type { ComplianceDocumentStatus, CorporateAccountStatus, OrganizationEnvironment, RoleScope } from "@/types"
+import type { CorporateAccountStatus, OrganizationEnvironment, RoleScope } from "@/types"
 
 export type ThemePreference = "light" | "dark" | "system"
 
@@ -55,7 +55,8 @@ export interface WorkspaceCommunity {
   enabledModules: string[]
   corporateAccountStatus: CorporateAccountStatus
   corporateDetails: CorporateAccountDetails
-  complianceDocuments: ComplianceDocumentStatus[]
+  /** The compliance wizard's application: business details, documents, participants and requests. */
+  complianceApplication: ComplianceApplication
   onboardingCompleted: boolean
 }
 
@@ -119,7 +120,8 @@ export interface WorkspaceState extends WorkspaceStore {
   environment: OrganizationEnvironment
   corporateAccountStatus: CorporateAccountStatus
   corporateDetails: CorporateAccountDetails
-  complianceDocuments: ComplianceDocumentStatus[]
+  /** The compliance wizard's application: business details, documents, participants and requests. */
+  complianceApplication: ComplianceApplication
   onboardingCompleted: boolean
 }
 
@@ -172,10 +174,6 @@ function readTheme(storage: WorkspaceStorage): ThemePreference {
   return value === "dark" || value === "system" ? value : value === "light" ? "light" : "system"
 }
 
-function seededCompliance(): ComplianceDocumentStatus[] {
-  return complianceDocumentsMock.map((document) => document.status)
-}
-
 /**
  * A community the administrator belongs to but the workspace has not stored yet — a second membership,
  * or one they just created. Only the details the membership carries are filled in; the rest is empty
@@ -217,7 +215,7 @@ export function sliceFromMembership(membership: CommunityMembership): WorkspaceC
     enabledModules: DEFAULT_ENABLED_MODULES,
     corporateAccountStatus: "Not connected",
     corporateDetails: { ...emptyCorporateDetails },
-    complianceDocuments: seededCompliance(),
+    complianceApplication: emptyComplianceApplication(),
     // The community exists and the administrator belongs to it, so it is not mid-setup.
     onboardingCompleted: true,
   }
@@ -232,7 +230,7 @@ function withDefaults(community: WorkspaceCommunity): WorkspaceCommunity {
     organization: { ...emptyOrganization, ...community.organization, name: (community.organization?.name ?? "").trim() },
     enabledModules: community.enabledModules ?? DEFAULT_ENABLED_MODULES,
     corporateDetails: { ...emptyCorporateDetails, ...community.corporateDetails },
-    complianceDocuments: community.complianceDocuments ?? seededCompliance(),
+    complianceApplication: community.complianceApplication ?? emptyComplianceApplication(),
     onboardingCompleted: community.onboardingCompleted ?? true,
   }
 }
@@ -341,8 +339,8 @@ export type WorkspaceAction =
   | { type: "modules/replaced"; value: string[] }
   | { type: "corporate-account/status-changed"; value: CorporateAccountStatus }
   | { type: "corporate-account/details-saved"; value: CorporateAccountDetails }
-  | { type: "compliance/document-updated"; index: number; value: ComplianceDocumentStatus }
-  | { type: "compliance/synced"; value: ComplianceDocumentStatus[] }
+  | { type: "compliance/application-saved"; value: ComplianceApplication }
+  | { type: "compliance/application-synced"; value: ComplianceApplication }
   | { type: "onboarding/completed" }
   | { type: "onboarding/restarted" }
   | { type: "onboarding/admin-saved"; value: AdminAccount }
@@ -446,17 +444,11 @@ export function workspaceReducer(state: WorkspaceStore, action: WorkspaceAction)
       return patchActive(state, (community) => ({ ...community, corporateAccountStatus: action.value }))
     case "corporate-account/details-saved":
       return patchActive(state, (community) => ({ ...community, corporateDetails: action.value }))
-    case "compliance/document-updated":
+    case "compliance/application-saved":
+    case "compliance/application-synced":
       return patchActive(state, (community) => ({
         ...community,
-        complianceDocuments: community.complianceDocuments.map((document, index) =>
-          index === action.index ? action.value : document,
-        ),
-      }))
-    case "compliance/synced":
-      return patchActive(state, (community) => ({
-        ...community,
-        complianceDocuments: action.value,
+        complianceApplication: action.value,
       }))
     case "onboarding/completed":
       // Finishing sign-up signs the new administrator in.
@@ -494,7 +486,7 @@ export function workspaceView(store: WorkspaceStore): WorkspaceState {
     environment: environmentFor(active.corporateAccountStatus),
     corporateAccountStatus: active.corporateAccountStatus,
     corporateDetails: active.corporateDetails,
-    complianceDocuments: active.complianceDocuments,
+    complianceApplication: active.complianceApplication,
     onboardingCompleted: active.onboardingCompleted,
   }
 }

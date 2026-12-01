@@ -21,9 +21,9 @@ Module ids: wallet, members, groups, branches, contributions, dues, payments, sa
 | `branches`, `groups` | Lazy-loaded pages, repositories with mock implementations and tests |
 | `administrators` | Administrators, roles (`RolesPage`), `useAuthorization` hook |
 | `organization` | Modules page, structure page, **Organization details** (`OrganizationProfile.tsx`) |
-| `onboarding` | Onboarding flow, demo banner, shared corporate-account form, validation (see `onboarding.md`) |
-| `compliance` | Compliance documents and the **Corporate account & wallet** page |
-| `corporate-account` | Repository/service for the corporate account application (mock + API implementations) |
+| `onboarding` | Onboarding flow, demo banner, corporate-account details type, validation (see `onboarding.md`) |
+| `compliance` | The **Compliance** wizard — business information, business documents, participants (directors and signatories), settlement account and reviewer requests. It is the only route to a corporate account (see `compliance.md`) |
+| `corporate-account` | Repository/service for the corporate account status and settlement details (mock + API implementations) |
 | `loans` | Entire loan domain (see `loans.md`) |
 | `wallet` | Main wallet, branch wallets, transactions, access controls (see `wallet.md`) |
 | `dues` | Dues plans, participants, charge ledger, wallet liens and recovery (see `dues.md`) |

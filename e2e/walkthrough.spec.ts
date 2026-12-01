@@ -3,7 +3,7 @@ import { test, expect, type Page } from "@playwright/test"
 /**
  * End-to-end walkthrough for FinSquare Enterprise.
  *
- * Runs the 5-step onboarding flow first, then visits every feature reachable from the
+ * Runs the 4-step onboarding flow first, then visits every feature reachable from the
  * sidebar in order and asserts each one renders its page. The base URL and the
  * VITE_ENABLE_MOCKS switch are controlled by the Playwright config, so the same spec runs
  * against the mock repositories or the live MFI backend.
@@ -61,7 +61,7 @@ test("onboarding then every sidebar feature", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Welcome to FinSquare" })).toBeVisible()
   })
 
-  await test.step("Onboarding 1/5 — Create administrator account", async () => {
+  await test.step("Onboarding 1/4 — Create administrator account", async () => {
     await page.getByLabel("Full name").fill("Ada Okoye")
     await page.getByLabel("Work email").fill(OWNER_EMAIL)
     await page.getByLabel("Phone number").fill(OWNER_PHONE)
@@ -70,14 +70,14 @@ test("onboarding then every sidebar feature", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Make the workspace yours" })).toBeVisible()
   })
 
-  await test.step("Onboarding 2/5 — Organization name, type and branding", async () => {
+  await test.step("Onboarding 2/4 — Organization name, type and branding", async () => {
     await page.getByLabel("Organization name").fill(ORG_NAME)
     await page.getByLabel("Organization type").selectOption("Cooperative")
     await page.getByRole("button", { name: "Continue" }).click()
     await expect(page.getByRole("heading", { name: "A few organization details" })).toBeVisible()
   })
 
-  await test.step("Onboarding 3/5 — Organization details", async () => {
+  await test.step("Onboarding 3/4 — Organization details", async () => {
     await page.getByLabel("Registered / business name").fill("Ada Farmers Cooperative Ltd")
     await page.getByLabel("Organization email").fill(OWNER_EMAIL)
     await page.getByLabel("Organization phone").fill(OWNER_PHONE)
@@ -86,15 +86,12 @@ test("onboarding then every sidebar feature", async ({ page }) => {
     await page.getByLabel("City").fill("Ikeja")
     await page.getByLabel("Physical address").fill("12 Market Road")
     await page.getByRole("button", { name: "Save and continue" }).click()
-    await expect(page.getByRole("heading", { name: /Corporate account/ })).toBeVisible()
-  })
-
-  await test.step("Onboarding 4/5 — Corporate account (skipped)", async () => {
-    await page.getByRole("button", { name: "Skip for now" }).click()
+    // Onboarding no longer asks for a corporate account: the wallet exists from sign-up and the
+    // corporate account is opened through compliance afterwards.
     await expect(page.getByRole("heading", { name: /all set/ })).toBeVisible()
   })
 
-  await test.step("Onboarding 5/5 — Finish and land on Overview", async () => {
+  await test.step("Onboarding 4/4 — Finish and land on Overview", async () => {
     await page.getByRole("button", { name: "Complete setup" }).click()
     await expectPage(page, /\/overview$/, "Overview")
     await expect(page.locator(".sidebar")).toBeVisible()
@@ -198,13 +195,9 @@ test("onboarding then every sidebar feature", async ({ page }) => {
     await expectPage(page, /\/settings\/modules$/, "Modules")
   })
 
-  await test.step("Settings — Corporate account", async () => {
-    await clickSettingsTab(page, "Corporate account")
-    await expectPage(page, /\/corporate-account$/, "Corporate account & wallet")
-  })
-
   await test.step("Settings — Compliance", async () => {
     await clickSettingsTab(page, "Compliance")
-    await expectPage(page, /\/compliance$/, "Organization verification")
+    await expectPage(page, /\/compliance$/, "Compliance")
+    await expect(page.getByText("Business information", { exact: true }).first()).toBeVisible()
   })
 })

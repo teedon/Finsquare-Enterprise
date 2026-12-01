@@ -96,7 +96,8 @@ export const endpoints = {
     roleDefinition: (roleId: string) => `/roles/${roleId}`,
   },
   compliance: {
-    statuses: "/compliance",
+    /** The compliance wizard's single application per community. */
+    application: "/compliance/application",
   },
   corporateAccount: {
     account: "/corporate-account",

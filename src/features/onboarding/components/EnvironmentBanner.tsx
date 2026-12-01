@@ -24,14 +24,14 @@ export default function EnvironmentBanner({
         }
       : environment === "pending_review"
         ? {
-            title: "Your corporate account is under review.",
+            title: "Your compliance application is under review.",
             note: "Live money movement is enabled as soon as verification is complete.",
             action: "View status",
           }
         : {
-            title: "Finish setting up your workspace.",
-            note: "Connect your corporate account to enable live money movement.",
-            action: "Complete account setup",
+            title: "Complete your compliance application.",
+            note: "Your wallet works now. Complete compliance to open a corporate account and enable live money movement.",
+            action: "Open compliance",
           }
 
   return (

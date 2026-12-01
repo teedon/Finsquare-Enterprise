@@ -8,16 +8,14 @@ import LogoUpload from "@/components/layout/LogoUpload"
 import AccentPicker from "@/features/settings/components/AccentPicker"
 import Brand, { BrandMark } from "@/components/layout/Brand"
 import { readableOn } from "@/lib/theme/accent"
-import { ArrowLeft, ArrowRight, BadgeCheck, Check, Landmark } from "@/icons"
-import { accountSchema, corporateSchema, organizationInfoSchema, organizationSchema, validate, type FieldErrors } from "../domain/validation"
-import CorporateAccountForm from "./CorporateAccountForm"
-import type { AdminAccount, CorporateAccountDetails } from "../types"
+import { ArrowLeft, ArrowRight, BadgeCheck, Check, ShieldCheck } from "@/icons"
+import { accountSchema, organizationInfoSchema, organizationSchema, validate, type FieldErrors } from "../domain/validation"
+import type { AdminAccount } from "../types"
 
 const STEPS = [
   { title: "Create account", hint: "Your administrator login" },
   { title: "Set up organization", hint: "Name, logo and brand colors" },
   { title: "Organization details", hint: "Registration and contacts" },
-  { title: "Corporate account", hint: "Optional — can be done later" },
   { title: "Finish", hint: "Review and finish" },
 ]
 
@@ -31,16 +29,6 @@ export default function OnboardingFlow({ onLogin }: { onLogin?: () => void } = {
   const [step, setStep] = useState(0)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [account, setAccount] = useState({ ...state.admin, password: "" })
-  const [corporate, setCorporate] = useState<CorporateAccountDetails>(() => ({
-    ...state.corporateDetails,
-    businessName: state.corporateDetails.businessName || state.organization.legalName || state.organization.name,
-    registrationNumber: state.corporateDetails.registrationNumber || state.organization.registrationNumber,
-    businessAddress: state.corporateDetails.businessAddress || state.organization.address,
-    accountHolder: state.corporateDetails.accountHolder || state.organization.name,
-    repName: state.corporateDetails.repName || state.admin.name,
-    repEmail: state.corporateDetails.repEmail || state.admin.email,
-    repPhone: state.corporateDetails.repPhone || state.admin.phone,
-  }))
   const org = state.organization
   const setOrg = (value: Partial<OrganizationProfile>) => dispatch({ type: "organization/updated", value })
   const [logoError, setLogoError] = useState("")
@@ -88,13 +76,11 @@ export default function OnboardingFlow({ onLogin }: { onLogin?: () => void } = {
       ownerPhone: account.phone,
       ownerPassword: account.password,
       profile,
-      corporate: corporateSubmitted ? { ...state.corporateDetails } : undefined,
     })
     if (!ok) return
     dispatch({ type: "onboarding/completed" })
     navigate("overview")
   }
-  const corporateSubmitted = state.corporateAccountStatus !== "Not connected"
 
   return (
     <div className="onb">
@@ -246,29 +232,6 @@ export default function OnboardingFlow({ onLogin }: { onLogin?: () => void } = {
 
           {step === 3 && (
             <>
-              <h1>Corporate account &amp; wallet <Badge>Optional</Badge></h1>
-              <p>Connect a corporate account when you are ready to move real money.</p>
-              <div className="onb-callout">
-                <Landmark size={18} />
-                <span>Completing this step lets FinSquare open your organization&apos;s corporate account and wallet, which is required for <b>real</b> collections, loan disbursements and transfers. You can skip it now and connect the account later from Settings.</span>
-              </div>
-              <CorporateAccountForm value={corporate} onChange={setCorporate} errors={errors} />
-              <div className="onb-actions">
-                <Button variant="ghost" icon={ArrowLeft} onClick={() => go(2)}>Back</Button>
-                <span className="onb-actions-right">
-                  <Button variant="secondary" onClick={() => go(4)}>Skip for now</Button>
-                  <Button onClick={() => proceed(corporateSchema, corporate, () => {
-                    dispatch({ type: "corporate-account/details-saved", value: corporate })
-                    dispatch({ type: "corporate-account/status-changed", value: "Under review" })
-                    go(4)
-                  })}>Save and continue <ArrowRight size={14} /></Button>
-                </span>
-              </div>
-            </>
-          )}
-
-          {step === 4 && (
-            <>
               <div className="onb-done"><BadgeCheck size={30} /></div>
               <h1>You&apos;re all set, {state.admin.name.split(" ")[0] || "there"}</h1>
               <p>Your workspace is ready. Here is a quick summary before you step in.</p>
@@ -276,20 +239,18 @@ export default function OnboardingFlow({ onLogin }: { onLogin?: () => void } = {
                 <li><Check size={14} /> Administrator account <b>{state.admin.email}</b></li>
                 <li><Check size={14} /> Organization <b>{org.name}</b> · {org.type}</li>
                 <li><Check size={14} /> Organization details saved</li>
-                <li className={corporateSubmitted ? "" : "pending"}>
-                  {corporateSubmitted ? <Check size={14} /> : <Landmark size={14} />} Corporate account &amp; wallet{" "}
-                  <b>{corporateSubmitted ? "Submitted for review" : "Not set up — finish it any time"}</b>
-                </li>
+                <li><Check size={14} /> Wallet <b>Ready to use</b></li>
               </ul>
-              {!corporateSubmitted && (
-                <div className="onb-callout">
-                  <Landmark size={18} />
-                  <span>Finish the corporate account step whenever you&apos;re ready — a banner in the workspace will bring you back to it.</span>
-                </div>
-              )}
+              <div className="onb-callout">
+                <ShieldCheck size={18} />
+                <span>
+                  Your corporate account opens after compliance — business details, documents, directors and
+                  signatories. A banner in the workspace will bring you back to it whenever you are ready.
+                </span>
+              </div>
               {error && <small className="field-error">{error}</small>}
               <div className="onb-actions">
-                <Button variant="ghost" icon={ArrowLeft} onClick={() => go(3)} disabled={pending}>Back</Button>
+                <Button variant="ghost" icon={ArrowLeft} onClick={() => go(2)} disabled={pending}>Back</Button>
                 <Button onClick={finish} disabled={pending}>{pending ? "Creating workspace…" : "Complete setup"}</Button>
               </div>
             </>

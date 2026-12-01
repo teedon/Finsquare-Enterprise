@@ -1,8 +1,6 @@
 import { useState } from "react"
-import { useWorkspace } from "@/app/providers/WorkspaceProvider"
 import { Badge, Button, SectionHeader } from "@/components/ui"
 import { ChevronRight } from "@/icons"
-import { REQUIRED_CORPORATE_DOCUMENTS } from "@/features/onboarding/types"
 import { apiClient, endpoints } from "@/services/api"
 import { PagedTable, Panel, compactMoney, fmtDate } from "@/features/loans/components/LoanUi"
 import FundWallet from "./FundWallet"
@@ -13,7 +11,6 @@ import { isMemberWallet } from "../domain/wallet.rules"
 
 export default function WalletOverview({ ctx }: { ctx: WalletCtx }) {
   const { data, wallets, navigate } = ctx
-  const { state } = useWorkspace()
   const [modal, setModal] = useState<"fund" | "transfer" | null>(null)
   const [transactionPin, setTransactionPin] = useState("")
   const [creatingWallet, setCreatingWallet] = useState(false)
@@ -28,30 +25,21 @@ export default function WalletOverview({ ctx }: { ctx: WalletCtx }) {
   const hasHiddenCommunityBalances = communityWallets.some((w) => !ctx.canOn(w, "wallet.view_balance"))
   const cashWallet = data.wallets.find((w) => w.type === "Cash")
   const cashBalance = cashWallet?.availableBalance ?? 0
-  const documentsReady = REQUIRED_CORPORATE_DOCUMENTS.every((name) =>
-    state.corporateDetails.documents.some((document) => document.startsWith(`${name}::https://`)),
-  )
-  const createCommunityWallet = async () => {
-    if (!documentsReady || !/^\d{4}$/.test(transactionPin)) return
+  /**
+   * Activating the wallet only sets the transaction PIN. Verification is not a prerequisite: the
+   * wallet is part of the workspace from sign-up, and compliance is what opens the corporate account
+   * for live money movement.
+   */
+  const activateWallet = async () => {
+    if (!/^\d{4}$/.test(transactionPin)) return
     setCreatingWallet(true)
     try {
-      const details = {
-        ...state.corporateDetails,
-        businessName: state.corporateDetails.businessName || state.organization.legalName,
-        registrationNumber: state.corporateDetails.registrationNumber || state.organization.registrationNumber,
-        businessAddress: state.corporateDetails.businessAddress || state.organization.address,
-        accountHolder: state.corporateDetails.accountHolder || state.organization.name,
-        repName: state.corporateDetails.repName || state.admin.name,
-        repEmail: state.corporateDetails.repEmail || state.admin.email,
-        repPhone: state.corporateDetails.repPhone || state.admin.phone,
-      }
-      await apiClient.patch(endpoints.corporateAccount.account, { status: state.corporateAccountStatus, details })
       await apiClient.post(endpoints.wallet.setup, { transactionPin })
       setTransactionPin("")
-      ctx.notify("Enterprise community wallet created")
+      ctx.notify("Wallet activated")
       ctx.retry()
     } catch (error) {
-      ctx.notify(error instanceof Error ? error.message : "Could not create the community wallet")
+      ctx.notify(error instanceof Error ? error.message : "Could not activate the wallet")
     } finally {
       setCreatingWallet(false)
     }
@@ -68,21 +56,19 @@ export default function WalletOverview({ ctx }: { ctx: WalletCtx }) {
           <section className="panel account-form">
             <div className="panel-head">
               <div>
-                <b>Enterprise community wallet</b>
+                <b>Activate your virtual wallet</b>
                 <span>
-                  {documentsReady
-                    ? "Your verification documents are ready. Create the community wallet to see its account details here."
-                    : "Upload all four verification documents in Corporate account to enable wallet creation."}
+                  Your wallet is part of your workspace already. Set a four-digit transaction PIN to start using it —
+                  no documents are needed for that. A corporate account for live money movement is opened once
+                  compliance is verified.
                 </span>
               </div>
             </div>
             {ctx.can("wallet.manage") ? (
               <div className="account-footer">
-                {!documentsReady && (
-                  <Button variant="secondary" onClick={() => navigate("corporate")}>
-                    Open corporate account
-                  </Button>
-                )}
+                <Button variant="secondary" onClick={() => navigate("compliance")}>
+                  Open compliance
+                </Button>
                 <label className="field">
                   <span>Wallet transaction PIN</span>
                   <input
@@ -95,15 +81,15 @@ export default function WalletOverview({ ctx }: { ctx: WalletCtx }) {
                   />
                 </label>
                 <Button
-                  disabled={!documentsReady || transactionPin.length !== 4 || creatingWallet}
-                  onClick={() => void createCommunityWallet()}
+                  disabled={transactionPin.length !== 4 || creatingWallet}
+                  onClick={() => void activateWallet()}
                 >
-                  {creatingWallet ? "Creating wallet…" : "Create community wallet"}
+                  {creatingWallet ? "Activating…" : "Activate wallet"}
                 </Button>
               </div>
             ) : (
               <div className="account-footer">
-                <span>You need wallet management access to create this wallet.</span>
+                <span>You need wallet management access to activate this wallet.</span>
               </div>
             )}
           </section>
