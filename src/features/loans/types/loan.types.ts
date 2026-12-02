@@ -20,6 +20,14 @@ export type RepaymentMethod =
   | "POS/manual"
 export type DisbursementMethod = "Bank transfer" | "Wallet credit" | "Cash pickup"
 
+/**
+ * Where a product pays its loans out. A member wallet only exists for someone already inside the
+ * community, so it is only offered by products whose applicants are members.
+ */
+export type DisbursementDestination = "Member Wallet" | "External Account"
+
+export const DISBURSEMENT_DESTINATIONS: DisbursementDestination[] = ["Member Wallet", "External Account"]
+
 export interface EligibilityRules {
   minMembershipMonths: number
   minSavingsBalance: number
@@ -47,6 +55,8 @@ export interface LoanProduct {
   requiresGuarantor: boolean
   guarantorsRequired: number
   applicationType: ApplicationType
+  /** Member Wallet is only valid when `applicationType` is Internal. */
+  disbursementDestination: DisbursementDestination
   allowExternalGuarantors: boolean
   requireGuarantorVerification: boolean
   requireGuarantorDocuments: boolean

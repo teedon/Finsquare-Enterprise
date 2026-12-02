@@ -125,6 +125,7 @@ function Detail({ product, ctx }: { product: LoanProduct; ctx: LoanCtx }) {
                 ["Deduction", product.deductionModel],
                 ["Grace period", product.graceDays ? `${product.graceDays} days` : "None"],
                 ["Active loans allowed", String(product.maxActiveLoans)],
+                ["Disbursement", product.disbursementDestination],
                 ["Approval", product.requiresApproval ? "Administrator approval required" : "No approval step"],
               ]}
             />

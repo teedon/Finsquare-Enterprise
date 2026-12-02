@@ -63,6 +63,8 @@ interface LoanTypeDTO {
   requireGuarantorVerification?: boolean
   requireGuarantorDocuments?: boolean
   applicationType?: "Internal" | "External" | "Both"
+  /** How the backend names the payout target, when it carries one. */
+  disbursementDestination?: "MEMBER_WALLET" | "EXTERNAL_ACCOUNT" | null
   eligibility?: {
     minMembershipMonths: number
     minSavingsBalance: number
@@ -293,6 +295,16 @@ function mapProduct(dto: LoanTypeDTO, savedApplicationType?: unknown): LoanProdu
     requiresGuarantor: dto.requiresGuarantor ?? false,
     guarantorsRequired: dto.guarantorCount ?? 0,
     applicationType,
+    // Older loan types predate the setting: a members-only product paid into the wallet, anything
+    // that accepts external applicants had to pay to a bank account.
+    disbursementDestination:
+      dto.disbursementDestination === "MEMBER_WALLET"
+        ? "Member Wallet"
+        : dto.disbursementDestination === "EXTERNAL_ACCOUNT"
+          ? "External Account"
+          : applicationType === "Internal"
+            ? "Member Wallet"
+            : "External Account",
     allowExternalGuarantors: dto.allowExternalGuarantors ?? dto.guarantorType === "EXTERNAL",
     requireGuarantorVerification: dto.requireGuarantorVerification ?? false,
     requireGuarantorDocuments: dto.requireGuarantorDocuments ?? false,
@@ -634,6 +646,7 @@ export class ApiLoanRepository implements LoanRepository {
       requiresGuarantor: product.requiresGuarantor,
       guarantorCount: product.requiresGuarantor ? product.guarantorsRequired : 1,
       guarantorType: product.allowExternalGuarantors ? "EXTERNAL" : "INTERNAL",
+      disbursementDestination: product.disbursementDestination === "Member Wallet" ? "MEMBER_WALLET" : "EXTERNAL_ACCOUNT",
       requireAdminApproval: product.requiresApproval,
       minMembershipDurationMonths: product.eligibility.minMembershipMonths,
       requireSavingsHistory: product.eligibility.minSavingsBalance > 0,

@@ -27,7 +27,7 @@ export interface FormField {
   order: number
 }
 
-export type FormStepKind = "personal" | "loan" | "custom" | "documents" | "guarantors" | "review"
+export type FormStepKind = "personal" | "loan" | "custom" | "documents" | "kyc" | "guarantors" | "review"
 
 export interface FormStep {
   id: string

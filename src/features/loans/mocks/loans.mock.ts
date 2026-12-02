@@ -28,32 +28,41 @@ import type {
 let seq = 100
 const uid = (p: string) => `${p}-${++seq}`
 
-const product = (p: Partial<LoanProduct> & Pick<LoanProduct, "id" | "name">): LoanProduct => ({
-  description: "",
-  minAmount: 50_000,
-  maxAmount: 1_000_000,
-  minDuration: 3,
-  maxDuration: 12,
-  durationUnit: "Months",
-  interestType: "Reducing balance",
-  interestRate: 24,
-  applicationFeePct: 1,
-  deductionModel: "Fees at disbursement",
-  frequency: "Monthly",
-  maxActiveLoans: 1,
-  graceDays: 0,
-  requiresApproval: true,
-  requiresGuarantor: false,
-  guarantorsRequired: 0,
-  applicationType: "Internal",
-  allowExternalGuarantors: true,
-  requireGuarantorVerification: true,
-  requireGuarantorDocuments: false,
-  eligibility: { minMembershipMonths: 3, minSavingsBalance: 10_000, blockIfOverdueLoan: true, requireKyc: true },
-  status: "Active",
-  updatedAt: offsetDays(-30),
-  ...p,
-})
+const product = (p: Partial<LoanProduct> & Pick<LoanProduct, "id" | "name">): LoanProduct => {
+  const merged: LoanProduct = {
+    description: "",
+    minAmount: 50_000,
+    maxAmount: 1_000_000,
+    minDuration: 3,
+    maxDuration: 12,
+    durationUnit: "Months",
+    interestType: "Reducing balance",
+    interestRate: 24,
+    applicationFeePct: 1,
+    deductionModel: "Fees at disbursement",
+    frequency: "Monthly",
+    maxActiveLoans: 1,
+    graceDays: 0,
+    requiresApproval: true,
+    requiresGuarantor: false,
+    guarantorsRequired: 0,
+    applicationType: "Internal",
+    disbursementDestination: "Member Wallet",
+    allowExternalGuarantors: true,
+    requireGuarantorVerification: true,
+    requireGuarantorDocuments: false,
+    eligibility: { minMembershipMonths: 3, minSavingsBalance: 10_000, blockIfOverdueLoan: true, requireKyc: true },
+    status: "Active",
+    updatedAt: offsetDays(-30),
+    ...p,
+  }
+  return {
+    ...merged,
+    // A members-only product paid into the wallet; one that accepts external applicants pays out to a bank.
+    disbursementDestination:
+      p.disbursementDestination ?? (merged.applicationType === "Internal" ? "Member Wallet" : "External Account"),
+  }
+}
 
 export const productsMock: LoanProduct[] = [
   product({ id: "lp-business", name: "Business Loan", description: "Working capital and equipment finance for traders and agribusinesses.", minAmount: 100_000, maxAmount: 5_000_000, minDuration: 6, maxDuration: 24, interestRate: 28, applicationFeePct: 1.5, maxActiveLoans: 1, requiresGuarantor: true, guarantorsRequired: 2, applicationType: "Both", requireGuarantorDocuments: true, eligibility: { minMembershipMonths: 6, minSavingsBalance: 50_000, blockIfOverdueLoan: true, requireKyc: true } }),

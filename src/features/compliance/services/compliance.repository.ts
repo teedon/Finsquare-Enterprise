@@ -1,10 +1,11 @@
-import type { ComplianceDocumentStatus } from "@/types"
+import type { ComplianceApplication } from "../types/compliance-application.types"
 
-/** Contract for the compliance checklist's mutable state: the per-document statuses. */
+/**
+ * The compliance application behind the wizard. One application per community, replaced as a whole
+ * on save so a half-written step can never be committed on its own.
+ */
 export interface ComplianceRepository {
-  getStatuses(organizationId: string): Promise<ComplianceDocumentStatus[]>
-  updateStatuses(
-    organizationId: string,
-    statuses: ComplianceDocumentStatus[],
-  ): Promise<void>
+  /** `null` when the community has never saved one, which is the empty state the wizard starts from. */
+  getApplication(organizationId: string): Promise<ComplianceApplication | null>
+  saveApplication(organizationId: string, application: ComplianceApplication): Promise<void>
 }

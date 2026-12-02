@@ -157,7 +157,6 @@ export const SETTINGS_TABS: { id: View; label: string }[] = [
   { id: "administrators", label: "Administrators" },
   { id: "roles", label: "Roles & permissions" },
   { id: "modules", label: "Modules" },
-  { id: "corporate", label: "Corporate account" },
   { id: "settlement", label: "Wallet settlement" },
   { id: "compliance", label: "Compliance" },
 ]
@@ -165,6 +164,8 @@ export const SETTINGS_TABS: { id: View; label: string }[] = [
 export function settingsTabFor(view: View): View | null {
   if (view === "administrator-detail") return "administrators"
   if (view === "role-detail") return "roles"
+  // The corporate account path is an alias of compliance, so it activates the same tab.
+  if (view === "corporate") return "compliance"
   return SETTINGS_TABS.some((t) => t.id === view) ? view : null
 }
 
@@ -194,7 +195,7 @@ const crumbLabels: Partial<Record<View, string>> = {
   "member-profile": "Member", "group-detail": "Group", "branch-detail": "Branch",
   "member-applications": "Applications", "member-application-detail": "Application", "member-application-forms": "Application forms",
   administrators: "Administrators", "administrator-detail": "Administrator", roles: "Roles & permissions", "role-detail": "Role",
-  modules: "Modules", compliance: "Compliance", corporate: "Corporate account & wallet", settlement: "Wallet settlement", organization: "Organization details",
+  modules: "Modules", compliance: "Compliance", corporate: "Compliance", settlement: "Wallet settlement", organization: "Organization details",
   structure: "Structure", workflows: "Workflows", settings: "Settings",
   "community-create": "Create a community",
 }

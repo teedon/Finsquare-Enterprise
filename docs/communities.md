@@ -29,7 +29,7 @@ the active community *is* the tenant every repository is asked about.
 | `accent` | The primary brand colour, collected per organisation during onboarding |
 | `enabledModules` | Which modules this community has switched on |
 | `corporateAccountStatus` + `corporateDetails` | Whether this community can move real money yet |
-| `complianceDocuments` | This community's own document statuses |
+| `complianceApplication` | This community's own compliance application: business details, documents, participants and reviewer requests |
 | `onboardingCompleted` | Setup progress, which is per community |
 | role (`roleId`, `roleName`, `isOwner`, `scope`, `branchIds`) | What the administrator may do **here** |
 
@@ -114,7 +114,7 @@ name, country, logo and primary colour — and nothing else.
   community; they become that community's Super Admin through the membership.
 - Everything else is **new**: empty profile fields, default modules enabled, corporate account not
   connected, and no records. The new community therefore starts **not live**, which is the existing
-  product state — the banner offers to connect a corporate account.
+  product state — the banner offers to complete compliance, which is what opens the corporate account.
 - Creating it makes it active and returns you to its Overview, which shows a get-started panel rather
   than zeros.
 

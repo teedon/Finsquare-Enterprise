@@ -28,7 +28,8 @@ Terminology: UI says **Loan types**; code/types still say `product`.
 document requirements, question library, preview and the applicant renderer — lives in
 `src/features/forms/`, not here; see `member-applications.md` and
 `decisions/011-member-application-forms.md`. What stays in `features/loans/` is the loan half:
-`domain/loan-forms.ts` (the loan system steps, guarantor fields, `extractSubmission`, `newForm`) and
+`domain/loan-forms.ts` (the loan system steps, guarantor and KYC fields, `newForm`,
+`syncFormWithProduct`, `extractSubmission`) and
 `types/form.types.ts` (which re-exports the shared vocabulary and adds `LoanApplicationForm` and
 `FormResponse`).
 
@@ -44,9 +45,19 @@ Each loan type has an application form with versions (Draft / Published / Archiv
 | --- | --- | --- |
 | Personal Information | First name, Last name, Phone number, Date of birth, Street address, City, LGA, State | Email, Gender |
 | Loan Information | Loan amount, Loan purpose, Requested duration | — |
-| Guarantors | Guarantor type, Full name, Phone number, Relationship | Email, Address, Occupation, Identification type, Identification number |
+| Identity verification *(only when KYC is required)* | Identification type, Identification number, National ID upload, Passport photograph upload | — |
+| Guarantors *(only when the product requires guarantors)* | Guarantor type, Full name, Phone number, Relationship | Email, Address, Occupation, Identification type, Identification number |
+| Disbursement account *(loan step, only for an External Account product)* | Bank name, Account number | — |
 
-Identification type/number and the emergency contact pair are **not** on the loan form. A guarantor has no
+**The form's sections follow the product's rules.** The guarantors step, the identity step and the payout
+account fields exist only when the loan type uses them, and `syncFormWithProduct(product, version)` in
+`domain/loan-forms.ts` adds or removes them when a toggle changes — custom steps, questions and the
+administrator's ordering are left untouched. `FormRenderer` filters the same two step kinds defensively, so a
+form published before a rule changed never shows a section the product does not ask for. National ID is no
+longer duplicated into the general documents step: it lives in **Identity verification**, which is what the
+*Require verified identity (KYC)* toggle buys.
+
+Identification type/number and the emergency contact pair are **not** on the personal step. A guarantor has no
 guarantee amount: a guarantor stands behind the whole loan, so `extractSubmission` records the loan amount
 on each guarantor.
 
@@ -61,7 +72,19 @@ versions carry a single `fullName`/`address`. `applicantName` and `composeAddres
 `buildPublicPayload` use them — so a submitted old-style form still maps correctly.
 
 ## Disbursement
-`DisbursementModal` always uses the main wallet (`defaultDisbursementWallet`). Amount-based approval rules (maker-checker) are configured under Wallet. Money movement honours `moneyMovementMode`.
+Each loan type chooses a **disbursement destination** under *Step 2 · Loan rules*:
+
+- **Member Wallet** — the loan is credited to the applicant's FinSquare wallet. Only offered, and only
+  accepted by `loanProductSchema`, when the application type is **Internal**: an external applicant has no
+  wallet in this community. Switching a product to External/Both forces the destination to External Account.
+- **External Account** — the loan is paid by bank transfer. The form's loan step then asks for **bank name**
+  and a **10-digit account number**, validated in `FormRenderer` before the step can advance, and
+  `extractSubmission` / `buildPublicPayload` carry them as `disbursement` / `payoutAccount`.
+
+`DisbursementModal` offers only the destinations valid for the selected applications' products, so a
+Member Wallet product is paid by wallet credit and an External Account product by bank transfer.
+Amount-based approval rules (maker-checker) are configured under Wallet. Money movement honours
+`moneyMovementMode`.
 
 ## Rules to keep
 - Loan calculations on the client are previews; the backend must recalculate before committing.
