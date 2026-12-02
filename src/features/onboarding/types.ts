@@ -21,13 +21,6 @@ export interface CorporateAccountDetails {
   documents: string[]
 }
 
-export const REQUIRED_CORPORATE_DOCUMENTS = [
-  "Certificate of registration",
-  "Proof of business address",
-  "Representative ID",
-  "Board or executive resolution",
-] as const
-
 export const ID_TYPES = ["National ID (NIN)", "International passport", "Driver's licence", "Voter's card"]
 
 export const emptyCorporateDetails: CorporateAccountDetails = {

@@ -2,19 +2,19 @@ import { useState } from "react"
 import { Button, Field, SectionHeader, SelectField, Toggle } from "@/components/ui"
 import { loanProductSchema } from "../schemas/loan-product.schema"
 import { mockId } from "../mocks/loans.mock"
-import { newForm, systemSteps, GUARANTOR_DOC_FIELDS } from "../domain/loan-forms"
+import { newForm, systemSteps, syncFormWithProduct, GUARANTOR_DOC_FIELDS } from "../domain/loan-forms"
 import { publishedVersion, workingVersion } from "@/features/forms/domain/forms"
 import { FormBuilder } from "@/features/forms/components/FormBuilder"
 import { useQuestionLibrary } from "@/features/forms/hooks/useQuestionLibrary"
 import { useOrganizationId } from "@/hooks/useOrganizationId"
 import { KV, NumField, Panel, TextArea, money, type LoanCtx } from "./LoanUi"
 import type { ApplicationType, FormVersion, LoanApplicationForm } from "../types/form.types"
-import type { DeductionModel, DurationUnit, InterestType, LoanProduct, RepaymentFrequency } from "../types/loan.types"
+import { DISBURSEMENT_DESTINATIONS, type DeductionModel, type DurationUnit, type InterestType, type LoanProduct, type RepaymentFrequency } from "../types/loan.types"
 
 export const blankProduct = (): LoanProduct => ({
   id: mockId("lp"), name: "", description: "", minAmount: 10_000, maxAmount: 500_000, minDuration: 1, maxDuration: 12, durationUnit: "Months",
   interestType: "Reducing balance", interestRate: 24, applicationFeePct: 1, deductionModel: "Fees at disbursement", frequency: "Monthly", maxActiveLoans: 1,
-  graceDays: 0, requiresApproval: true, requiresGuarantor: false, guarantorsRequired: 0, applicationType: "Both", allowExternalGuarantors: true,
+  graceDays: 0, requiresApproval: true, requiresGuarantor: false, guarantorsRequired: 0, applicationType: "Both", disbursementDestination: "External Account", allowExternalGuarantors: true,
   requireGuarantorVerification: true, requireGuarantorDocuments: false,
   eligibility: { minMembershipMonths: 3, minSavingsBalance: 0, blockIfOverdueLoan: true, requireKyc: true }, status: "Active", updatedAt: "",
 })
@@ -38,6 +38,14 @@ export function ProductWizard({ ctx, initial, startStep = 0, onClose, onCancel }
   const [saving, setSaving] = useState(false)
   const set = <K extends keyof LoanProduct>(k: K, v: LoanProduct[K]) => setP((x) => ({ ...x, [k]: v }))
   const setE = <K extends keyof LoanProduct["eligibility"]>(k: K, v: LoanProduct["eligibility"][K]) => setP((x) => ({ ...x, eligibility: { ...x.eligibility, [k]: v } }))
+  /**
+   * A rule that decides whether the form has a section (guarantors, identity, payout account) is
+   * applied to the working version too, so the builder never shows a step the product does not use.
+   */
+  const applyProduct = (next: LoanProduct) => {
+    setP(next)
+    setVersion((current) => syncFormWithProduct(next, current))
+  }
   const toggle = (label: string, v: boolean, on: (b: boolean) => void) => <div className="field"><span>{label}</span><Toggle value={v} onChange={() => on(!v)} /></div>
 
   const validate = () => {
@@ -54,12 +62,16 @@ export function ProductWizard({ ctx, initial, startStep = 0, onClose, onCancel }
     setError("")
     try {
       const product = { ...p, interestRate: p.interestType === "Zero interest" ? 0 : p.interestRate, status: publish ? p.status : initial ? p.status : ("Inactive" as const) }
+      // The stored form must match the product's rules, even if a toggle was flipped and the step
+      // was never revisited.
+      const synced = syncFormWithProduct(product, version)
+      setVersion(synced)
       const live = publishedVersion(form)
-      const unchanged = !!live && JSON.stringify(live.steps) === JSON.stringify(version.steps)
+      const unchanged = !!live && JSON.stringify(live.steps) === JSON.stringify(synced.steps)
       const applicationTypeChanged = !initial || initial.applicationType !== product.applicationType
       const named = { ...form, name: form.submissions || initial ? form.name : `${p.name} application form`, productId: product.id }
       if (publish && unchanged && !applicationTypeChanged) await service.saveProduct(product)
-      else await service.saveProductWithForm(product, named, version, publish)
+      else await service.saveProductWithForm(product, named, synced, publish)
       notify(publish ? "Loan product published — new applications use the published form" : "Draft saved")
       onClose()
     } catch (cause) {
@@ -98,7 +110,12 @@ export function ProductWizard({ ctx, initial, startStep = 0, onClose, onCancel }
           <div style={{ display: "grid", gap: 8 }}>
             {TYPES.map(([t, d]) => (
               <label key={t} style={{ display: "flex", gap: 10, padding: 12, borderRadius: 8, border: `1px solid ${p.applicationType === t ? "var(--blue)" : "var(--line)"}`, cursor: "pointer" }}>
-                <input type="radio" name="apptype" checked={p.applicationType === t} onChange={() => set("applicationType", t)} />
+                <input type="radio" name="apptype" checked={p.applicationType === t} onChange={() => applyProduct({
+                  ...p,
+                  applicationType: t,
+                  // A member wallet only exists for members, so anything else pays to a bank account.
+                  disbursementDestination: t === "Internal" ? p.disbursementDestination : "External Account",
+                })} />
                 <span><b>{t}</b><br /><span style={{ color: "var(--muted)" }}>{d}</span></span>
               </label>
             ))}
@@ -123,6 +140,47 @@ export function ProductWizard({ ctx, initial, startStep = 0, onClose, onCancel }
             <NumField label="Maximum active loans" value={p.maxActiveLoans} onChange={(v) => set("maxActiveLoans", v)} />
             {toggle("Requires admin approval", p.requiresApproval, (b) => set("requiresApproval", b))}
           </div>
+          <div className="form-section-title">Disbursement</div>
+          <div style={{ display: "grid", gap: 8 }}>
+            {DISBURSEMENT_DESTINATIONS.map((option) => {
+              const wallet = option === "Member Wallet"
+              // A wallet payout needs someone who already holds a wallet in this community.
+              const unavailable = wallet && p.applicationType !== "Internal"
+              return (
+                <label
+                  key={option}
+                  style={{
+                    display: "flex", gap: 10, padding: 12, borderRadius: 8, cursor: unavailable ? "not-allowed" : "pointer",
+                    opacity: unavailable ? 0.55 : 1,
+                    border: `1px solid ${p.disbursementDestination === option ? "var(--blue)" : "var(--line)"}`,
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="disbursement"
+                    disabled={unavailable}
+                    checked={p.disbursementDestination === option}
+                    onChange={() => applyProduct({ ...p, disbursementDestination: option })}
+                  />
+                  <span>
+                    <b>{option}</b>
+                    <br />
+                    <span style={{ color: "var(--muted)" }}>
+                      {wallet
+                        ? "Credited to the member's FinSquare wallet."
+                        : "Paid by bank transfer to the account the applicant provides."}
+                    </span>
+                  </span>
+                </label>
+              )
+            })}
+            {p.applicationType !== "Internal" && (
+              <small style={{ color: "var(--muted)" }}>
+                Member Wallet payouts are only available to loans for existing members. Set the application type to
+                Internal to offer it.
+              </small>
+            )}
+          </div>
         </Panel>
       )}
       {step === 2 && (
@@ -131,14 +189,14 @@ export function ProductWizard({ ctx, initial, startStep = 0, onClose, onCancel }
             <NumField label="Minimum membership / relationship (months)" value={p.eligibility.minMembershipMonths} onChange={(v) => setE("minMembershipMonths", v)} />
             <NumField label="Minimum savings balance (₦)" value={p.eligibility.minSavingsBalance} onChange={(v) => setE("minSavingsBalance", v)} />
             {toggle("Block borrowers with overdue loans", p.eligibility.blockIfOverdueLoan, (b) => setE("blockIfOverdueLoan", b))}
-            {toggle("Require verified identity (KYC)", p.eligibility.requireKyc, (b) => setE("requireKyc", b))}
+            {toggle("Require verified identity (KYC)", p.eligibility.requireKyc, (b) => applyProduct({ ...p, eligibility: { ...p.eligibility, requireKyc: b } }))}
           </div>
         </Panel>
       )}
       {step === 3 && (
         <Panel title="Guarantors" subtitle="Guarantors do not need to be members or have a FinSquare account. They respond through a secure external flow once the backend is connected." flush={false}>
           <div className="form-grid">
-            {toggle("Requires guarantor?", p.requiresGuarantor, (b) => setP((x) => ({ ...x, requiresGuarantor: b, guarantorsRequired: b ? Math.max(1, x.guarantorsRequired) : 0 })))}
+            {toggle("Requires guarantor?", p.requiresGuarantor, (b) => applyProduct({ ...p, requiresGuarantor: b, guarantorsRequired: b ? Math.max(1, p.guarantorsRequired) : 0 }))}
             {p.requiresGuarantor && <>
               <NumField label="Number required" value={p.guarantorsRequired} onChange={(v) => set("guarantorsRequired", Math.max(1, Math.round(v)))} />
               {toggle("Allow external guarantors", p.allowExternalGuarantors, (b) => set("allowExternalGuarantors", b))}
@@ -152,7 +210,7 @@ export function ProductWizard({ ctx, initial, startStep = 0, onClose, onCancel }
         <>
           <Panel flush={false}>
             <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
-              <Button variant="secondary" onClick={() => { setVersion({ ...version, steps: systemSteps() }); notify("Reset to the default FinSquare form") }}>Use default FinSquare form</Button>
+              <Button variant="secondary" onClick={() => { setVersion({ ...version, steps: systemSteps({ guarantors: p.requiresGuarantor, kyc: p.eligibility.requireKyc, payoutAccount: p.disbursementDestination === "External Account" }) }); notify("Reset to the default FinSquare form") }}>Use default FinSquare form</Button>
               <div style={{ minWidth: 260 }}>
                 <SelectField label="Start from a saved form" value="" options={["", ...data.forms.map((f) => `${f.name} (v${(publishedVersion(f) ?? f.versions[f.versions.length - 1]).version})`)]} onChange={fromSaved} />
               </div>
@@ -163,11 +221,22 @@ export function ProductWizard({ ctx, initial, startStep = 0, onClose, onCancel }
             audiences={p.applicationType === "Both" ? (["Internal", "External"] as const) : ([p.applicationType] as const)}
             preview={{ members: data.borrowers, loan: p, guarantorDocFields: GUARANTOR_DOC_FIELDS }}
             library={questionLibrary.api(can("loan_products.update"), notify)}
-            stepNote={(s) => s.kind !== "guarantors" ? null : (
-              <div style={{ marginTop: 10, color: "var(--muted)" }}>
-                {p.requiresGuarantor ? `${p.guarantorsRequired} guarantor(s) required · ${p.allowExternalGuarantors ? "external allowed" : "members only"} · ${p.requireGuarantorDocuments ? "documents required" : "no documents"}` : "This product does not require guarantors, so applicants will not see this step."}
-              </div>
-            )} />
+            stepNote={(s) => {
+              if (s.kind === "guarantors") {
+                return (
+                  <div style={{ marginTop: 10, color: "var(--muted)" }}>
+                    {p.requiresGuarantor ? `${p.guarantorsRequired} guarantor(s) required · ${p.allowExternalGuarantors ? "external allowed" : "members only"} · ${p.requireGuarantorDocuments ? "documents required" : "no documents"}` : "This product does not require guarantors, so applicants will not see this step."}
+                  </div>
+                )
+              }
+              if (s.kind === "kyc") {
+                return <div style={{ marginTop: 10, color: "var(--muted)" }}>Asked for because this product requires a verified identity. Applicants upload a National ID and a passport photograph.</div>
+              }
+              if (s.kind === "loan" && p.disbursementDestination === "External Account") {
+                return <div style={{ marginTop: 10, color: "var(--muted)" }}>Bank name and account number are asked for because this product pays out to an external account.</div>
+              }
+              return null
+            }} />
         </>
       )}
       {step === 5 && (
@@ -176,6 +245,7 @@ export function ProductWizard({ ctx, initial, startStep = 0, onClose, onCancel }
             ["Product", p.name || "—"], ["Application type", p.applicationType], ["Amount", `${money(p.minAmount)} – ${money(p.maxAmount)}`],
             ["Duration", `${p.minDuration}–${p.maxDuration} ${p.durationUnit.toLowerCase()}`], ["Interest", p.interestType === "Zero interest" ? "Zero interest" : `${p.interestRate}% ${p.interestType.toLowerCase()}`], ["Repayment", p.frequency],
             ["Guarantors", p.requiresGuarantor ? `${p.guarantorsRequired} required${p.allowExternalGuarantors ? " · external allowed" : ""}` : "Not required"],
+            ["Disbursement", p.disbursementDestination],
             ["Form", `Version ${version.version} · ${version.steps.length} steps · ${version.steps.reduce((t, s) => t + s.fields.length, 0)} fields`],
             ["Public link", p.applicationType === "Internal" ? "Not available (internal only)" : `${window.location.origin}/apply/${form.slug}`],
           ]} />

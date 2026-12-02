@@ -1,31 +1,30 @@
 import { apiClient, endpoints } from "@/services/api"
 import { env } from "@/app/config/env"
-import { complianceDocumentsMock } from "../mocks/compliance.mock"
-import type { ComplianceDocumentStatus } from "@/types"
+import type { ComplianceApplication } from "../types/compliance-application.types"
 import type { ComplianceRepository } from "./compliance.repository"
 
-const DEFAULT_STATUSES: ComplianceDocumentStatus[] = complianceDocumentsMock.map((document) => document.status)
+export class MockComplianceRepository implements ComplianceRepository {
+  private applications = new Map<string, ComplianceApplication>()
 
-class MockComplianceRepository implements ComplianceRepository {
-  private statuses: ComplianceDocumentStatus[] = [...DEFAULT_STATUSES]
-
-  async getStatuses(): Promise<ComplianceDocumentStatus[]> {
-    return [...this.statuses]
+  async getApplication(organizationId: string): Promise<ComplianceApplication | null> {
+    return this.applications.get(organizationId) ?? null
   }
 
-  async updateStatuses(_organizationId: string, statuses: ComplianceDocumentStatus[]): Promise<void> {
-    this.statuses = [...statuses]
+  async saveApplication(organizationId: string, application: ComplianceApplication): Promise<void> {
+    this.applications.set(organizationId, application)
   }
 }
 
 class ApiComplianceRepository implements ComplianceRepository {
-  async getStatuses(): Promise<ComplianceDocumentStatus[]> {
-    const response = await apiClient.get<{ statuses: ComplianceDocumentStatus[] }>(endpoints.compliance.statuses)
-    return response.statuses
+  async getApplication(organizationId: string): Promise<ComplianceApplication | null> {
+    // The tenant comes from the session, not the path; the id is accepted so callers stay
+    // tenant-agnostic and the mock can keep one application per community.
+    void organizationId
+    return await apiClient.get<ComplianceApplication | null>(endpoints.compliance.application)
   }
 
-  async updateStatuses(_organizationId: string, statuses: ComplianceDocumentStatus[]): Promise<void> {
-    await apiClient.patch(endpoints.compliance.statuses, { statuses })
+  async saveApplication(_organizationId: string, application: ComplianceApplication): Promise<void> {
+    await apiClient.patch(endpoints.compliance.application, application)
   }
 }
 

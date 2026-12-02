@@ -48,7 +48,7 @@ Rule: **only primary destinations go in the sidebar.** Anything reachable from a
 `nav` is the sidebar item that should look active. `canAccessView(view, enabledModules, can)` checks nav items first, then `secondaryAccess`. `parentView(view)` returns the active sidebar item.
 
 ## Settings tabs
-Settings is one sidebar item. `SETTINGS_TABS` (General, Organization, Administrators, Roles & permissions, Modules, Corporate account, Compliance) and `settingsTabFor(view)` render `SettingsTabs` above the page. Tabs are filtered with `canAccessView`.
+Settings is one sidebar item. `SETTINGS_TABS` (General, Organization, Administrators, Roles & permissions, Modules, Wallet settlement, Compliance) and `settingsTabFor(view)` render `SettingsTabs` above the page. Tabs are filtered with `canAccessView`. `/corporate-account` is an alias of **Compliance** — it renders the same wizard and activates the same tab.
 
 ## Breadcrumbs and Back
 `breadcrumbTrail(view)`, `crumbParent(view)` and `viewLabel(view)` (bottom of `navigation.ts`) are driven by two maps, `crumbParents` and `crumbLabels`. `components/navigation/Breadcrumbs.tsx` renders the trail on every page except Overview, with a **Back** button to the parent when one exists. Back is deterministic (goes to the parent view), not browser history. Add new sub-pages to both maps.

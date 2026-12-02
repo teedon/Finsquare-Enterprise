@@ -69,23 +69,34 @@ export function Field({
   value,
   placeholder,
   type = "text",
+  multiline = false,
   onChange,
 }: {
   label: string
   value?: string
   placeholder?: string
   type?: string
+  /** Renders a textarea for the fields that hold a sentence or two, e.g. an address. */
+  multiline?: boolean
   onChange?: (value: string) => void
 }) {
   return (
     <label className="field">
       <span>{label}</span>
-      <input
-        type={type}
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange?.(e.target.value)}
-      />
+      {multiline ? (
+        <textarea
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange?.(e.target.value)}
+        />
+      ) : (
+        <input
+          type={type}
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange?.(e.target.value)}
+        />
+      )}
     </label>
   )
 }
@@ -94,17 +105,21 @@ export function SelectField({
   label,
   value,
   options,
+  placeholder,
   onChange,
 }: {
   label: string
   value: string
   options: string[]
+  /** Renders a leading empty choice so an unset value never looks like a selection. */
+  placeholder?: string
   onChange?: (value: string) => void
 }) {
   return (
     <label className="field">
       <span>{label}</span>
       <select value={value} onChange={(e) => onChange?.(e.target.value)}>
+        {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((option) => (
           <option key={option}>{option}</option>
         ))}

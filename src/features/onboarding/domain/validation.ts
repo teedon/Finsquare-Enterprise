@@ -29,18 +29,4 @@ export const organizationInfoSchema = z.object({
   memberCount: z.string().trim().refine((v) => !v || /^\d+$/.test(v), "Enter a whole number"),
 })
 
-export const corporateSchema = z.object({
-  businessName: required("Business name"),
-  registrationNumber: required("Registration number"),
-  businessAddress: required("Business address"),
-  accountHolder: required("Account holder"),
-  repName: required("Representative name"),
-  repRole: required("Representative role"),
-  repPhone: phone,
-  repEmail: email,
-  repIdNumber: required("ID number"),
-  accountNumber: z.string().regex(/^\d{10}$/, "Account number must be 10 digits"),
-  accountName: required("Account name"),
-})
-
 export { validate, type FieldErrors } from "@/lib/validation/zod"

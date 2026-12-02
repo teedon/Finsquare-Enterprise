@@ -25,7 +25,8 @@ React 19, TypeScript (strict), Vite, Tailwind v4 (plus a large hand-written `src
 | `authentication.md` | Login gate, session lifetime, signing up and logging out |
 | `communities.md` | Communities and the switcher: what is per community, the tenant, roles, creating one |
 | `branding.md` | FinSquare's own mark vs a community's logo: what to drop in, and where each appears |
-| `onboarding.md` | Onboarding flow, demo mode and the corporate-account lifecycle |
+| `onboarding.md` | Onboarding flow, demo mode and the wallet-first lifecycle |
+| `compliance.md` | The compliance wizard: business details, documents, participants, settlement and review |
 | `loans.md` | Loan domain, application lifecycle, form builder, disbursement |
 | `member-applications.md` | Member onboarding: application forms, joining rules, the public link, approvals, export |
 | `wallet.md` | Main wallet, branch wallets, member wallets, transfers, approvals, reports |

@@ -42,10 +42,8 @@ import EnvironmentBanner from "@/features/onboarding/components/EnvironmentBanne
 import Breadcrumbs from "@/components/navigation/Breadcrumbs"
 import SettingsTabs from "@/features/settings/components/SettingsTabs"
 import { settingsTabFor } from "@/app/config/navigation"
-import { CompliancePage, CorporatePage } from "@/features/compliance/components/CompliancePages"
+import ComplianceWizard from "@/features/compliance/components/ComplianceWizard"
 import WalletSettlementPage from "@/features/wallet-settlement/components/WalletSettlementPage"
-import { useCompliance } from "@/features/compliance/hooks/useCompliance"
-import { useCorporateAccount } from "@/features/corporate-account/hooks/useCorporateAccount"
 import { DuesCreatePage, DuesDetailPage, DuesOverviewPage } from "@/features/dues"
 import {
   ContributionCreatePage,
@@ -113,8 +111,6 @@ export default function FinSquareApp() {
   const { view, entityId, navigate } = useAppRoute()
   const { can } = useAuthorization()
   const { signOut } = useAuth()
-  const { setStatus: setComplianceStatus } = useCompliance(state.activeCommunityId)
-  const { saveDetails: saveCorporateDetails, setStatus: setCorporateStatus } = useCorporateAccount(state.activeCommunityId)
   const { pathname } = useLocation()
   // The communities belong to whoever is signed in, so they are only asked for once there is a session.
   const { communities } = useCommunities(Boolean(state.session))
@@ -318,35 +314,9 @@ export default function FinSquareApp() {
         notify={notify}
       />
     )
-  } else if (view === "compliance") {
-    content = (
-      <CompliancePage
-        docs={state.complianceDocuments}
-        updateDoc={(index, status) => {
-          void setComplianceStatus(index, status)
-          notify(status === "Approved" ? "Document approved" : "Document ready to replace")
-        }}
-      />
-    )
-  } else if (view === "corporate") {
-    content = (
-      <CorporatePage
-        details={{
-          ...state.corporateDetails,
-          businessName: state.corporateDetails.businessName || state.organization.legalName,
-          registrationNumber: state.corporateDetails.registrationNumber || state.organization.registrationNumber,
-          businessAddress: state.corporateDetails.businessAddress || state.organization.address,
-          accountHolder: state.corporateDetails.accountHolder || state.organization.name,
-          repName: state.corporateDetails.repName || state.admin.name,
-          repEmail: state.corporateDetails.repEmail || state.admin.email,
-          repPhone: state.corporateDetails.repPhone || state.admin.phone,
-        }}
-        saveDetails={saveCorporateDetails}
-        status={state.corporateAccountStatus}
-        setStatus={setCorporateStatus}
-        notify={notify}
-      />
-    )
+  } else if (view === "compliance" || view === "corporate") {
+    // Corporate account and compliance are one flow now; the old path stays as an alias.
+    content = <ComplianceWizard notify={notify} />
   } else if (view === "settlement") {
     content = <WalletSettlementPage notify={notify} />
   } else if (view === "organization") {
@@ -420,7 +390,7 @@ export default function FinSquareApp() {
           <div className="avatar">{identityInitials}</div>
         </header>
         <main>
-          <EnvironmentBanner environment={state.environment} onAction={() => navigate("corporate")} />
+          <EnvironmentBanner environment={state.environment} onAction={() => navigate("compliance")} />
           <Breadcrumbs view={view} navigate={navigate} />
           <Suspense fallback={<LoadingState label="Loading page…" />}>
             {settingsTabFor(view) && canAccessView(view, enabledModules, can) && (

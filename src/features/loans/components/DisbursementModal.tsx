@@ -5,7 +5,13 @@ import { ActionModal, PagedTable, money, type LoanCtx } from "./LoanUi"
 import type { DisbursementMethod, LoanApplication } from "../types/loan.types"
 
 export function DisbursementModal({ apps, ctx, onClose, onDone }: { apps: LoanApplication[]; ctx: LoanCtx; onClose: () => void; onDone?: (loanIds: string[]) => void }) {
-  const [method, setMethod] = useState<DisbursementMethod>("Bank transfer")
+  // The product decides where its money may go, so the modal only offers destinations valid for
+  // every selected application.
+  const destinations = apps.map((a) => ctx.data.products.find((p) => p.id === a.productId)?.disbursementDestination)
+  const walletOnly = destinations.length > 0 && destinations.every((d) => d === "Member Wallet")
+  const bankOnly = destinations.length > 0 && destinations.every((d) => d === "External Account")
+  const options: DisbursementMethod[] = walletOnly ? ["Wallet credit"] : bankOnly ? ["Bank transfer"] : ["Bank transfer", "Wallet credit"]
+  const [method, setMethod] = useState<DisbursementMethod>(options[0])
   const [pin, setPin] = useState("")
   const rows = apps.map((a) => {
     const s = calculateLoan({ ...a.terms, amount: a.approvedAmount ?? a.terms.amount })
@@ -22,7 +28,7 @@ export function DisbursementModal({ apps, ctx, onClose, onDone }: { apps: LoanAp
         onDone?.(loans.map((l) => l.id))
       }}>
       <div className="form-grid" style={{ marginBottom: 14 }}>
-        <SelectField label="Disbursement destination" value={method} options={["Bank transfer", "Wallet credit"]} onChange={(value) => setMethod(value as DisbursementMethod)} />
+        <SelectField label="Disbursement destination" value={method} options={options} onChange={(value) => setMethod(value as DisbursementMethod)} />
         <Field label="Transaction PIN" type="password" value={pin} placeholder="4-digit transaction PIN" onChange={setPin} />
       </div>
       <div className="table-panel">

@@ -1,7 +1,7 @@
 import { customStep, num, renumber, slotKey, str } from "@/features/forms/domain/forms"
 import type { FormField, FormFieldType, FormResponseValue, FormVersion } from "@/features/forms/types/form.types"
 import type { LoanApplicationForm } from "../types/form.types"
-import type { DurationUnit, LoanProduct } from "../types/loan.types"
+import type { DurationUnit, DisbursementDestination, LoanProduct } from "../types/loan.types"
 import { applicantName, composeAddress, systemSteps } from "./loan-forms"
 
 /**
@@ -40,6 +40,10 @@ export interface PublicFormDTO {
     requiresGuarantor?: boolean
     guarantorCount?: number
     guarantorType?: string
+    /** The loan type requires a verified identity, so the form asks for the identity details. */
+    requiresKyc?: boolean
+    /** `MEMBER_WALLET` or `EXTERNAL_ACCOUNT`; the public link is external by definition. */
+    disbursementDestination?: string
   }
   steps: { id: string; name: string; description: string | null; sortOrder: number; fields: PublicFormFieldDTO[] }[]
 }
@@ -55,10 +59,11 @@ export interface PublicApplicationPayload {
     address?: string
     nin?: string
   }
-  customFields: Record<string, FormResponseValue>
+    customFields: Record<string, FormResponseValue>
   amount: number
   duration: number
   purpose: string
+  payoutAccount?: { bankName?: string; accountNumber?: string }
   externalGuarantors: { name: string; phone: string; email?: string; relationship?: string; address?: string; occupation?: string }[]
   consentAccepted: boolean
   formVersion: FormVersion
@@ -120,15 +125,31 @@ export function buildPublicForm(
     }]))
   }
 
-  // The public endpoint accepts no uploads, so the document step is left out rather than collecting files it would discard.
-  const steps = renumber(systemSteps({ custom }).filter((s) => s.kind !== "documents"))
+  // The form's sections follow the loan type's rules, so a link never asks for a guarantor the
+  // product does not use, or for a bank account it does not pay into.
+  const requiresGuarantor = !!lt.requiresGuarantor && lt.guarantorType === "EXTERNAL"
+  const requireKyc = !!lt.requiresKyc
+  const disbursementDestination: DisbursementDestination =
+    lt.disbursementDestination === "MEMBER_WALLET" ? "Member Wallet" : "External Account"
+
+  // The public endpoint accepts no uploads, so the documents step is left out rather than collecting
+  // files it would discard, and the identity step keeps only the fields that are not uploads.
+  const steps = renumber(
+    systemSteps({
+      custom,
+      guarantors: requiresGuarantor,
+      kyc: requireKyc,
+      payoutAccount: disbursementDestination === "External Account",
+    })
+      .filter((s) => s.kind !== "documents")
+      .map((s) => (s.kind === "kyc" ? { ...s, fields: s.fields.filter((field) => field.type !== "file") } : s)),
+  )
   const version: FormVersion = dto.enterpriseForm?.version ?? { id: `fv-${lt.id}`, version: 1, status: "Published", steps, createdAt: "", publishedAt: "" }
   const form: LoanApplicationForm = dto.enterpriseForm?.form ?? {
     id: dto.id, name: dto.name, productId: lt.id, slug: dto.shareToken, status: "Published", publishedVersionId: version.id, versions: [version], submissions: 0,
   }
 
   // The backend keeps guarantors only for external-guarantor loan types.
-  const requiresGuarantor = !!lt.requiresGuarantor && lt.guarantorType === "EXTERNAL"
   const product: LoanProduct = {
     id: lt.id,
     name: lt.name,
@@ -149,10 +170,11 @@ export function buildPublicForm(
     requiresGuarantor,
     guarantorsRequired: requiresGuarantor ? lt.guarantorCount ?? 0 : 0,
     applicationType: "External",
+    disbursementDestination,
     allowExternalGuarantors: true,
     requireGuarantorVerification: false,
     requireGuarantorDocuments: false,
-    eligibility: { minMembershipMonths: 0, minSavingsBalance: 0, blockIfOverdueLoan: false, requireKyc: false },
+    eligibility: { minMembershipMonths: 0, minSavingsBalance: 0, blockIfOverdueLoan: false, requireKyc },
     status: "Active",
     updatedAt: "",
   }
@@ -196,8 +218,13 @@ export function buildPublicPayload(version: FormVersion, product: LoanProduct, v
       dob: sys("dob") || undefined,
       gender: sys("gender") || undefined,
       address: address || undefined,
-      nin: sys("idType") === NIN_ID_TYPE ? sys("idNumber") || undefined : undefined,
+      nin: sys("kycIdType") === NIN_ID_TYPE ? sys("kycIdNumber") || undefined : undefined,
     },
+    /** Where the loan should be paid when the loan type pays out to a bank account. */
+    payoutAccount:
+      product.disbursementDestination === "External Account"
+        ? { bankName: sys("bankName") || undefined, accountNumber: sys("accountNumber") || undefined }
+        : undefined,
     customFields,
     amount: num(values["sys-loanAmount"]),
     duration: num(values["sys-duration"]),
