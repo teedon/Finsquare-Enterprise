@@ -103,6 +103,7 @@ const RolesPage = lazy(() =>
     default: module.RolesPage,
   })),
 )
+const VasBatchesPage = lazy(() => import("@/features/vas/VasBatchesPage"))
 
 type Overlay = "import" | "add-member" | null
 
@@ -238,6 +239,8 @@ export default function FinSquareApp() {
     )
   } else if (view === "contribution-create") {
     content = <ContributionCreatePage view="contribution-create" navigate={navigate} notify={notify} />
+  } else if (view === "vas-batches") {
+    content = <VasBatchesPage />
   } else if (view === "dues") {
     content = <DuesOverviewPage view="dues" navigate={navigate} notify={notify} />
   } else if (view === "dues-detail") {

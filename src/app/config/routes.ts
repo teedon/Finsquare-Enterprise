@@ -29,6 +29,7 @@ export const viewPaths: Record<View, string> = {
   "dues-detail": "/dues/:id",
   "dues-create": "/dues/new",
   payments: "/payments",
+  "vas-batches": "/payments/bulk-data",
   savings: "/savings",
   loans: "/loans",
   "loan-applications": "/loans/applications",
