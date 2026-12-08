@@ -135,10 +135,13 @@ export const endpoints = {
   },
   vasBatches: {
     list: "/enterprise/vas/batches",
+    stats: "/enterprise/vas/batches/stats",
     batch: (id: string) => `/enterprise/vas/batches/${id}`,
     validate: (id: string) => `/enterprise/vas/batches/${id}/validate`,
     plans: (id: string) => `/enterprise/vas/batches/${id}/plans`,
     approve: (id: string) => `/enterprise/vas/batches/${id}/approve`,
+    retryFailed: (id: string) => `/enterprise/vas/batches/${id}/retry-failed`,
+    refreshUnfinished: (id: string) => `/enterprise/vas/batches/${id}/refresh-unfinished`,
   },
   wallet: {
     workspace: "/enterprise/wallet",
