@@ -9,20 +9,62 @@ type Batch = { id: string; name: string; reference: string; status: string; tota
 type BatchSummary = Omit<Batch, "rows">
 type Plan = { productId: string; dataBundle: string; amount: string; validity: string }
 type BatchStats = { batchCount: number; totalRecipients: number; deliveredRecipients: number; inProgressRecipients: number; attentionRecipients: number; deliveredAmount: number }
+type PreviewRow = { name?: string; phone: string }
+type CheckedPreviewRow = PreviewRow & { rowNumber: number; normalizedPhone: string; likelyNetwork: string | null; error: string | null }
 const money = (value: string | number) => `₦${Number(value).toLocaleString("en-NG")}`
+
+function normalizePreviewPhone(value: string): string {
+  const phone = value.trim().replace(/[\s()-]/g, "")
+  if (/^\d{10}$/.test(phone)) return `0${phone}`
+  if (/^234\d{10}$/.test(phone)) return `+${phone}`
+  return phone
+}
+
+function estimateNetwork(phone: string): string | null {
+  const digits = phone.replace(/\D/g, "")
+  const national = digits.startsWith("234") && digits.length === 13
+    ? digits.slice(3)
+    : digits.startsWith("0") && digits.length === 11
+      ? digits.slice(1)
+      : digits
+  const prefix = national.startsWith("0") ? national.slice(1) : national
+  const prefixes: Array<[string, string[]]> = [
+    ["MTN", ["7025", "7026", "703", "706", "707", "803", "806", "810", "813", "814", "816", "903", "906", "910", "913", "916"]],
+    ["Airtel", ["701", "708", "802", "808", "812", "901", "902", "904", "907", "911", "912"]],
+    ["Glo", ["705", "805", "807", "811", "815", "905", "915"]],
+    ["9mobile", ["809", "817", "818", "908", "909"]],
+  ]
+  return prefixes.find(([, values]) => values.some((value) => prefix.startsWith(value)))?.[0] ?? null
+}
+
+function checkPreviewRows(rows: PreviewRow[]): CheckedPreviewRow[] {
+  const seen = new Set<string>()
+  return rows.map((row, index) => {
+    const normalizedPhone = normalizePreviewPhone(row.phone)
+    let error: string | null = null
+    if (!normalizedPhone) error = "Phone number is required"
+    else if (!/^\+?\d{10,15}$/.test(normalizedPhone)) error = "Enter a valid phone number"
+    else if (seen.has(normalizedPhone)) error = "Duplicate phone number"
+    else seen.add(normalizedPhone)
+    return { ...row, rowNumber: index + 1, normalizedPhone, likelyNetwork: estimateNetwork(normalizedPhone), error }
+  })
+}
 
 export default function VasBatchesPage() {
   const { can } = useAuthorization()
   const [batches, setBatches] = useState<BatchSummary[]>([])
+  const [previewRows, setPreviewRows] = useState<PreviewRow[] | null>(null)
+  const [previewFileName, setPreviewFileName] = useState("")
   const [stats, setStats] = useState<BatchStats | null>(null)
   const [active, setActive] = useState<Batch | null>(null)
   const [plans, setPlans] = useState<Record<string, Plan[]>>({})
   const [selected, setSelected] = useState<Record<string, Plan>>({})
-  const [name, setName] = useState("")
   const [pin, setPin] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [message, setMessage] = useState("")
+  const checkedPreview = previewRows ? checkPreviewRows(previewRows) : []
+  const invalidPreviewCount = checkedPreview.filter((row) => row.error).length
 
   const refresh = useCallback(async (id?: string): Promise<Batch | undefined> => {
     const data = await apiClient.get<BatchSummary[]>(endpoints.vasBatches.list)
@@ -64,9 +106,22 @@ export default function VasBatchesPage() {
     setBusy(true); setError(""); setMessage("")
     try {
       const recipients = await parseRecipientFile(file)
-      const batch = await apiClient.post<Batch>(endpoints.vasBatches.list, { name: name || file.name.replace(/\.(csv|xlsx)$/i, ""), rows: recipients })
-      setName(""); await refresh(batch.id); await loadStats(); setMessage(`Imported ${recipients.length} recipients`)
+      if (recipients.length > 5000) throw new Error("A batch can contain up to 5,000 recipients")
+      setPreviewFileName(file.name)
+      setPreviewRows(recipients)
+      setMessage("Review the recipient rows and fix any highlighted issues before saving the batch")
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to import this file") }
+    finally { setBusy(false) }
+  }
+
+  async function savePreview() {
+    if (!previewRows || invalidPreviewCount > 0) return
+    setBusy(true); setError(""); setMessage("")
+    try {
+      const rows = checkedPreview.map((row) => ({ name: row.name?.trim() || undefined, phone: row.normalizedPhone }))
+      const batch = await apiClient.post<Batch>(endpoints.vasBatches.list, { name: previewFileName.replace(/\.(csv|xlsx)$/i, ""), rows })
+      setPreviewRows(null); setPreviewFileName(""); await refresh(batch.id); await loadStats(); setMessage(`Saved ${rows.length} recipients to the batch`)
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save the batch") }
     finally { setBusy(false) }
   }
 
@@ -101,6 +156,30 @@ export default function VasBatchesPage() {
     finally { setBusy(false) }
   }
 
+  async function retryFailedPurchases() {
+    if (!active || !pin) return
+    setBusy(true); setError("")
+    try {
+      const batch = await apiClient.post<Batch>(endpoints.vasBatches.retryFailed(active.id), { pin })
+      setPin(""); setActive(batch); await refresh(batch.id); await loadStats()
+      setMessage("Failed purchases were re-queued for disbursement")
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to retry failed purchases") }
+    finally { setBusy(false) }
+  }
+
+  async function refreshUnfinishedRows() {
+    if (!active) return
+    const pendingCount = active.rows.filter((row) => row.status === "PENDING").length
+    const processingCount = active.rows.filter((row) => row.status === "PROCESSING").length
+    setBusy(true); setError(""); setMessage("")
+    try {
+      const batch = await apiClient.post<Batch>(endpoints.vasBatches.refreshUnfinished(active.id))
+      setActive(batch); await refresh(batch.id)
+      setMessage(`Requeued ${pendingCount} pending purchases and requested status checks for ${processingCount} processing purchases`)
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to refresh unfinished rows") }
+    finally { setBusy(false) }
+  }
+
   function exportBatch(batch: Batch) {
     const cells = [["Row", "Recipient", "Phone", "Network", "Product", "Amount", "Status", "Reference", "Result"]]
     for (const row of batch.rows) cells.push([String(row.rowNumber), row.recipientName ?? "", row.phone, row.network ?? "", row.productId ?? "", row.amount == null ? "" : String(row.amount), row.status, row.reference ?? "", row.error ?? ""])
@@ -108,6 +187,13 @@ export default function VasBatchesPage() {
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }))
     const link = document.createElement("a")
     link.href = url; link.download = `${batch.reference}-delivery-report.csv`; link.click(); URL.revokeObjectURL(url)
+  }
+
+  function downloadTemplate() {
+    const blob = new Blob(["name,phone\r\n"], { type: "text/csv;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url; link.download = "bulk-data-template.csv"; link.click(); URL.revokeObjectURL(url)
   }
 
   async function updateRecipient(row: Row, field: "recipientName" | "phone", value: string) {
@@ -119,10 +205,19 @@ export default function VasBatchesPage() {
   }
 
   const networks = [...new Set(active?.rows.map((r) => r.network).filter((v): v is string => Boolean(v)) ?? [])]
+  const retryableRows = active?.rows.filter((row) => {
+    const errorMessage = row.error?.trim().toLowerCase()
+    return row.status === "FAILED" || (row.status === "PROCESSING" && Boolean(errorMessage?.includes("debit account is required") || errorMessage?.includes("invalid account number")))
+  }) ?? []
+  const retryTotal = retryableRows.reduce((sum, row) => sum + Number(row.amount ?? 0), 0)
+  const unfinishedRowsCount = active?.rows.filter((row) => row.status === "PENDING" || row.status === "PROCESSING").length ?? 0
 
   return <main className="mx-auto max-w-7xl space-y-6 p-6">
     <header className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm font-medium text-blue-700">VAS disbursement</p><h1 className="mt-1 text-2xl font-semibold text-slate-950">Bulk data</h1><p className="mt-2 text-sm text-slate-600">Upload recipient numbers, choose a data bundle for each network, then approve with the community wallet PIN.</p></div>
-      {can("vas.create") && <label className={`inline-flex cursor-pointer items-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white ${busy ? "opacity-50" : ""}`}>{busy ? "Working…" : "Upload CSV or XLSX"}<input className="sr-only" type="file" accept=".csv,.xlsx" disabled={busy} onChange={(e) => { void importFile(e.target.files?.[0]); e.currentTarget.value = "" }} /></label>}</header>
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={downloadTemplate} className="inline-flex items-center rounded-lg border border-blue-300 bg-blue-100 px-4 py-2.5 text-sm font-semibold text-blue-900 hover:bg-blue-200">Download CSV template</button>
+        {can("vas.create") && <label className={`inline-flex cursor-pointer items-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white ${busy || previewRows ? "opacity-50" : ""}`}>{busy ? "Working…" : "Upload CSV or XLSX"}<input className="sr-only" type="file" accept=".csv,.xlsx" disabled={busy || previewRows !== null} onChange={(e) => { void importFile(e.target.files?.[0]); e.currentTarget.value = "" }} /></label>}
+      </div></header>
     {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}{message && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</div>}
     <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Bulk data analytics">
       {[
@@ -132,14 +227,20 @@ export default function VasBatchesPage() {
         { label: "Amount delivered", value: stats ? money(stats.deliveredAmount) : "—", note: "Confirmed successful purchases", accent: "text-slate-950" },
       ].map((card) => <article key={card.label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-xs font-medium text-slate-500">{card.label}</p><p className={`mt-2 text-xl font-semibold tracking-tight ${card.accent}`}>{card.value}</p><p className="mt-1 text-[11px] text-slate-500">{card.note}</p></article>)}
     </section>
-    {!active ? <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="mb-4 flex items-center justify-between"><h2 className="font-semibold text-slate-900">Recent batches</h2><span className="text-xs text-slate-500">CSV and XLSX, up to 5,000 rows</span></div><div className="divide-y divide-slate-100">{batches.length ? batches.map((batch) => <button key={batch.id} onClick={() => { setError(""); void refresh(batch.id).then((full) => { if (full?.status === "READY" && full.rows.some((r) => r.status === "VALID") && can("vas.create")) void loadPlans(batch.id) }).catch((e: Error) => setError(e.message)) }} className="flex w-full flex-wrap items-center justify-between gap-3 py-4 text-left hover:bg-slate-50"><span><span className="block font-medium text-slate-900">{batch.name}</span><span className="text-xs text-slate-500">{batch.reference} · {batch.recipientCount} recipients</span></span><span className="flex items-center gap-4 text-sm"><span className="text-slate-600">{money(batch.totalAmount)}</span><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium">{batch.status}</span></span></button>) : <p className="py-10 text-center text-sm text-slate-500">No disbursement batches yet. Upload a recipient CSV or XLSX to begin.</p>}</div></section> : <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-5">
+    {previewRows ? <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-semibold text-slate-950">Review upload before saving</h2><p className="mt-1 text-sm text-slate-500">{previewFileName} · {checkedPreview.length.toLocaleString()} recipients</p></div><div className="flex gap-3 text-sm"><span className="text-emerald-700">{(checkedPreview.length - invalidPreviewCount).toLocaleString()} valid</span><span className={invalidPreviewCount ? "font-medium text-red-700" : "text-slate-500"}>{invalidPreviewCount.toLocaleString()} issues</span></div></div>
+      <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">Check the phone number format and duplicates. Every row must pass these checks before it is sent. Network labels are estimated from number prefixes; the provider check after saving determines the actual network.</p>
+      <div className="max-h-[520px] overflow-auto rounded-lg border border-slate-200"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Row</th><th className="p-3">Recipient name <span className="font-normal normal-case">(optional)</span></th><th className="p-3">Phone number</th><th className="p-3">Likely network</th><th className="p-3">Validation</th></tr></thead><tbody className="divide-y divide-slate-100">{checkedPreview.map((row, index) => <tr key={index} className={row.error ? "bg-red-50/60" : ""}><td className="p-3 text-slate-500">{row.rowNumber}</td><td className="p-2"><input className="w-full min-w-36 rounded border border-slate-200 bg-white px-2 py-1.5" value={row.name ?? ""} placeholder="Name (optional)" onChange={(e) => setPreviewRows((current) => current?.map((item, i) => i === index ? { ...item, name: e.target.value } : item) ?? null)} /></td><td className="p-2"><input className={`w-full min-w-36 rounded border bg-white px-2 py-1.5 ${row.error ? "border-red-300" : "border-slate-200"}`} value={row.phone} onChange={(e) => setPreviewRows((current) => current?.map((item, i) => i === index ? { ...item, phone: e.target.value } : item) ?? null)} /></td><td className="p-3 text-xs text-slate-600">{row.likelyNetwork ?? "Couldn’t estimate"}</td><td className={`p-3 text-xs ${row.error ? "font-medium text-red-700" : "text-emerald-700"}`}>{row.error ?? "Valid"}</td></tr>)}</tbody></table></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><button disabled={busy} onClick={() => { setPreviewRows(null); setPreviewFileName(""); setMessage(""); setError("") }} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700">Cancel upload</button><button disabled={busy || invalidPreviewCount > 0} onClick={() => void savePreview()} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Saving…" : `Save ${checkedPreview.length.toLocaleString()} recipients`}</button></div>
+    </section> : !active ? <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="mb-4 flex items-center justify-between"><h2 className="font-semibold text-slate-900">Recent batches</h2><span className="text-xs text-slate-500">CSV and XLSX, up to 5,000 rows</span></div><div className="divide-y divide-slate-100">{batches.length ? batches.map((batch) => <button key={batch.id} onClick={() => { setError(""); void refresh(batch.id).then((full) => { if (full?.status === "READY" && full.rows.some((r) => r.status === "VALID") && can("vas.create")) void loadPlans(batch.id) }).catch((e: Error) => setError(e.message)) }} className="flex w-full flex-wrap items-center justify-between gap-3 py-4 text-left hover:bg-slate-50"><span><span className="block font-medium text-slate-900">{batch.name}</span><span className="text-xs text-slate-500">{batch.reference} · {batch.recipientCount} recipients</span></span><span className="flex items-center gap-4 text-sm"><span className="text-slate-600">{money(batch.totalAmount)}</span><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium">{batch.status}</span></span></button>) : <p className="py-10 text-center text-sm text-slate-500">No disbursement batches yet. Upload a recipient CSV or XLSX to begin.</p>}</div></section> : <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-5">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><button className="text-sm font-medium text-blue-700" onClick={() => { setActive(null); setError(""); setMessage("") }}>← All batches</button><h2 className="mt-2 text-xl font-semibold">{active.name}</h2><p className="text-xs text-slate-500">{active.reference} · {active.status}</p></div><div className="flex items-center gap-4"><div className="text-right"><p className="text-xs text-slate-500">Estimated total · {active.recipientCount} recipients</p><p className="text-xl font-semibold">{money(active.totalAmount)}</p></div>{can("vas.export") && <button onClick={() => exportBatch(active)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium">Export report</button>}</div></div>
-      <div className="max-h-[440px] overflow-auto rounded-lg border border-slate-200"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Row</th><th className="p-3">Recipient</th><th className="p-3">Phone</th><th className="p-3">Network</th><th className="p-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{active.rows.map((row) => <tr key={row.id}><td className="p-3 text-slate-500">{row.rowNumber}</td><td className="p-2"><input className="w-40 rounded border border-slate-200 px-2 py-1" disabled={!["DRAFT", "READY"].includes(active.status)} value={row.recipientName ?? ""} placeholder="Name (optional)" onBlur={(e) => { if (e.target.value !== (row.recipientName ?? "")) void updateRecipient(row, "recipientName", e.target.value) }} /></td><td className="p-2"><input className="w-36 rounded border border-slate-200 px-2 py-1" disabled={!["DRAFT", "READY"].includes(active.status)} value={row.phone} onChange={(e) => setActive({ ...active, rows: active.rows.map((r) => r.id === row.id ? { ...r, phone: e.target.value } : r) })} onBlur={(e) => { if (e.target.value !== row.phone) void updateRecipient(row, "phone", e.target.value) }} /></td><td className="p-3">{row.network ?? "—"}</td><td className="p-3"><span className={row.status === "SUCCESS" ? "text-emerald-700" : row.status === "INVALID" || row.status === "FAILED" ? "text-red-700" : "text-slate-700"}>{row.error ?? row.status}</span></td></tr>)}</tbody></table></div>
+      <div className="max-h-[440px] overflow-auto rounded-lg border border-slate-200"><table className="w-full text-left text-sm"><thead className="sticky top-0 bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Row</th><th className="p-3">Recipient</th><th className="p-3">Phone</th><th className="p-3">Network</th><th className="p-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{active.rows.map((row) => <tr key={row.id}><td className="p-3 text-slate-500">{row.rowNumber}</td><td className="p-2"><input className="w-40 rounded border border-slate-200 px-2 py-1" disabled={!["DRAFT", "READY"].includes(active.status)} value={row.recipientName ?? ""} placeholder="Name (optional)" onBlur={(e) => { if (e.target.value !== (row.recipientName ?? "")) void updateRecipient(row, "recipientName", e.target.value) }} /></td><td className="p-2"><input className="w-36 rounded border border-slate-200 px-2 py-1" disabled={!["DRAFT", "READY"].includes(active.status)} value={row.phone} onChange={(e) => setActive({ ...active, rows: active.rows.map((r) => r.id === row.id ? { ...r, phone: e.target.value } : r) })} onBlur={(e) => { if (e.target.value !== row.phone) void updateRecipient(row, "phone", e.target.value) }} /></td><td className="p-3">{row.network ?? "—"}</td><td className="p-3"><div className="space-y-1"><span className={row.status === "SUCCESS" ? "font-medium text-emerald-700" : row.status === "INVALID" || row.status === "FAILED" ? "font-medium text-red-700" : row.status === "PENDING" || row.status === "PROCESSING" || row.status === "VALIDATING" ? "font-medium text-blue-700" : "font-medium text-slate-700"}>{row.status}</span>{row.error && <p className="max-w-64 text-xs text-slate-500">{row.error}</p>}</div></td></tr>)}</tbody></table></div>
       {active.status === "DRAFT" && can("vas.create") && <button disabled={busy} onClick={() => void validate()} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Validate all rows</button>}
       {active.status === "READY" && can("vas.create") && <div className="space-y-4 rounded-lg bg-slate-50 p-4"><div><h3 className="font-semibold">Select a data bundle</h3><p className="text-sm text-slate-600">Choose one bundle for each detected network. Estimated cost uses the provider plan prices.</p></div>{networks.map((network) => <label key={network} className="grid gap-2 text-sm font-medium sm:grid-cols-[120px_1fr]"><span className="self-center">{network}</span><select className="rounded-lg border border-slate-300 bg-white p-2.5" value={selected[network]?.productId ?? active.rows.find((r) => r.network === network)?.productId ?? ""} onChange={(e) => setSelected({ ...selected, [network]: plans[network]?.find((p) => p.productId === e.target.value)! })}><option value="">Select a plan</option>{(plans[network] ?? []).map((plan) => <option key={plan.productId} value={plan.productId}>{plan.dataBundle} · {money(plan.amount)} · {plan.validity}</option>)}</select></label>)}<button disabled={busy || Object.keys(selected).length !== networks.length} onClick={() => void choosePlans()} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Save plan selection</button></div>}
       {active.status === "READY" && active.rows.every((r) => Boolean(r.productId)) && can("vas.approve") && <div className="flex flex-wrap items-end gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4"><label className="grid gap-1 text-sm font-medium">Community wallet PIN<input type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2" /></label><button disabled={busy || !pin} onClick={() => void approve()} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Approve and disburse · {money(active.totalAmount)}</button><p className="w-full text-xs text-slate-600">Approval debits spendable Operations and Dues funds. Escrow and other reserved funds are excluded.</p></div>}
-      {active.status === "VALIDATING" && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">Checking phone numbers and detecting their mobile networks. This batch refreshes automatically.</p>}
-      {active.status === "PROCESSING" && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">Disbursement is in progress. This batch refreshes automatically; failed purchases are returned to the community wallet.</p>}
+      {["PARTIAL", "FAILED", "PROCESSING"].includes(active.status) && retryableRows.length > 0 && can("vas.approve") && <div className="flex flex-wrap items-end gap-3 rounded-lg border border-red-200 bg-red-50 p-4"><div className="mr-auto"><h3 className="font-semibold text-red-900">Retry rejected purchases</h3><p className="mt-1 text-sm text-red-800">{retryableRows.length} failed {retryableRows.length === 1 ? "recipient" : "recipients"} · {money(retryTotal)}. Any prior unrefunded rejection will be reversed before retrying. Verify the Finsquare VAS debit account is configured correctly first.</p></div><label className="grid gap-1 text-sm font-medium">Community wallet PIN<input type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2" /></label><button disabled={busy || !pin} onClick={() => void retryFailedPurchases()} className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Queuing…" : `Retry ${retryableRows.length} rejected`}</button></div>}
+      {active.status === "VALIDATING" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-blue-50 p-3"><p className="text-sm text-blue-800">Checking phone numbers and detecting their mobile networks. You can retry rows that remain stuck or had a network lookup failure.</p>{can("vas.create") && <button disabled={busy} onClick={() => void validate()} className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-semibold text-blue-800 disabled:opacity-50">{busy ? "Retrying…" : "Retry network checks"}</button>}</div>}
+      {active.status === "PROCESSING" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-blue-50 p-3"><p className="text-sm text-blue-800">Disbursement is in progress. Pending purchases can be resumed; processing purchases are checked with the provider without resubmitting them.</p>{unfinishedRowsCount > 0 && can("vas.approve") && <button disabled={busy} onClick={() => void refreshUnfinishedRows()} className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-semibold text-blue-800 disabled:opacity-50">{busy ? "Refreshing…" : `Refresh ${unfinishedRowsCount} unfinished`}</button>}</div>}
     </section>}
   </main>
 }
