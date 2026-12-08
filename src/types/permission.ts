@@ -81,6 +81,10 @@ export const PERMISSIONS = [
   "communication.send",
   "communication.export",
   "communication.manage_balance",
+  "vas.view",
+  "vas.create",
+  "vas.approve",
+  "vas.export",
   "settings.manage",
   "compliance.manage",
 ] as const

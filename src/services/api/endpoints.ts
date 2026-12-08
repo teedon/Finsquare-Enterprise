@@ -133,6 +133,13 @@ export const endpoints = {
     commands: "/enterprise/communications",
     topUp: "/enterprise/communications/top-up",
   },
+  vasBatches: {
+    list: "/enterprise/vas/batches",
+    batch: (id: string) => `/enterprise/vas/batches/${id}`,
+    validate: (id: string) => `/enterprise/vas/batches/${id}/validate`,
+    plans: (id: string) => `/enterprise/vas/batches/${id}/plans`,
+    approve: (id: string) => `/enterprise/vas/batches/${id}/approve`,
+  },
   wallet: {
     workspace: "/enterprise/wallet",
     setup: "/wallet/setup",

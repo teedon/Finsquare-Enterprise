@@ -26,6 +26,7 @@ export const permissionCatalog: PermissionGroup[] = [
   { label: "Guarantors", module: "guarantors", permissions: ["guarantors.view", "guarantors.verify", "guarantors.manage"] },
   { label: "Wallet", module: "wallet", permissions: ["wallet.view", "wallet.view_balance", "wallet.view_transactions", "wallet.fund", "wallet.transfer", "wallet.withdraw", "wallet.disburse", "wallet.approve_disbursement", "wallet.approve_transfer", "wallet.reverse", "wallet.export", "wallet.cash"] },
   { label: "Wallet administration", module: "wallet", organizationOnly: true, permissions: ["wallet.manage_access", "wallet.manage_limits", "wallet.manage", "wallet.manage_settlement"] },
+  { label: "Bulk data disbursement", module: "payments", permissions: ["vas.view", "vas.create", "vas.approve", "vas.export"] },
   { label: "Communications", module: "communication", permissions: ["communication.view", "communication.send", "communication.export"] },
   { label: "Communication administration", module: "communication", organizationOnly: true, permissions: ["communication.manage_balance"] },
   { label: "Reports", module: "reports", permissions: ["reports.view", "reports.export"] },
