@@ -142,6 +142,7 @@ export const endpoints = {
     approve: (id: string) => `/enterprise/vas/batches/${id}/approve`,
     retryFailed: (id: string) => `/enterprise/vas/batches/${id}/retry-failed`,
     refreshUnfinished: (id: string) => `/enterprise/vas/batches/${id}/refresh-unfinished`,
+    refreshRowStatus: (id: string, rowId: string) => `/enterprise/vas/batches/${id}/rows/${rowId}/refresh-status`,
   },
   wallet: {
     workspace: "/enterprise/wallet",
