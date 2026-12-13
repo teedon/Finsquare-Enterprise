@@ -148,7 +148,21 @@ export default function VasBatchesPage() {
   async function validate() {
     if (!active) return
     setBusy(true); setError("")
-    try { const batch = await apiClient.post<Batch>(endpoints.vasBatches.validate(active.id)); setActive(batch); await loadStats(); setMessage(batch.status === "READY" ? "All recipient numbers are valid" : "Review and fix invalid rows, then validate again"); if (batch.status === "READY") await loadPlans(batch.id) }
+    try {
+      const result = await apiClient.post<Pick<Batch, "id" | "status" | "recipientCount">>(endpoints.vasBatches.validate(active.id))
+      setActive((current) => current ? {
+        ...current,
+        status: result.status,
+        rows: result.status === "VALIDATING" ? (current.rows ?? []).map((row) =>
+          row.status === "VALID" || row.status === "VALIDATING" || row.error?.startsWith("Network lookup failed")
+            ? { ...row, status: "VALIDATING", error: null, network: null }
+            : row,
+        ) : current.rows,
+      } : current)
+      await loadStats()
+      setMessage(result.status === "READY" ? "All recipient numbers are valid" : result.status === "VALIDATING" ? "Network checks queued. Results will appear as they finish." : "Review and fix invalid rows, then validate again")
+      if (result.status === "READY") await loadPlans(result.id)
+    }
     catch (e) { setError(e instanceof Error ? e.message : "Validation failed") }
     finally { setBusy(false) }
   }
