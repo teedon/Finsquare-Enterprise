@@ -153,7 +153,7 @@ export default function VasBatchesPage() {
       setActive((current) => current ? {
         ...current,
         status: result.status,
-        rows: result.status === "VALIDATING" ? current.rows.map((row) =>
+        rows: result.status === "VALIDATING" ? (current.rows ?? []).map((row) =>
           row.status === "VALID" || row.status === "VALIDATING" || row.error?.startsWith("Network lookup failed")
             ? { ...row, status: "VALIDATING", error: null, network: null }
             : row,
