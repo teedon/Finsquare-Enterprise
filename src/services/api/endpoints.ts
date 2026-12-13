@@ -138,6 +138,7 @@ export const endpoints = {
     stats: "/enterprise/vas/batches/stats",
     batch: (id: string) => `/enterprise/vas/batches/${id}`,
     validate: (id: string) => `/enterprise/vas/batches/${id}/validate`,
+    retryRowValidation: (id: string, rowId: string) => `/enterprise/vas/batches/${id}/rows/${rowId}/retry-validation`,
     plans: (id: string) => `/enterprise/vas/batches/${id}/plans`,
     approve: (id: string) => `/enterprise/vas/batches/${id}/approve`,
     retryFailed: (id: string) => `/enterprise/vas/batches/${id}/retry-failed`,
