@@ -9,6 +9,10 @@ export const endpoints = {
     resetPassword: "/auth/reset-password",
     // No logout endpoint exists on the MFI backend: the JWT is stateless, so sign-out is client-side only.
   },
+  mfiSecurity: {
+    twoFactorStatus: "/security/2fa",
+    requestTwoFactorCode: "/security/2fa/challenges",
+  },
   /** MFI portfolio statistics backing the overview dashboard. */
   dashboard: "/dashboard",
   /** The communities the authenticated staff belongs to; the tenant comes from the session. */

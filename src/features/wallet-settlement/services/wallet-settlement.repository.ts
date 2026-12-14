@@ -14,6 +14,7 @@ export interface WalletSettlementRepository {
   settleCustomerLoans(
     organizationId: string,
     userId: string,
+    authorization?: { pin: string; challengeId: string; twoFactorCode: string },
   ): Promise<{ settledInstallments: number; amountDebited: number }>
-  distribute(organizationId: string, userId: string, allocations: SettlementAllocation[]): Promise<DistributionResult>
+  distribute(organizationId: string, userId: string, allocations: SettlementAllocation[], authorization?: { pin: string; challengeId: string; twoFactorCode: string }): Promise<DistributionResult>
 }

@@ -7,6 +7,9 @@ import { Landmark } from "@/icons"
 import { PagedTable } from "@/features/loans/components/LoanUi"
 import { useWalletSettlement } from "../hooks/useWalletSettlement"
 import { walletSettlementService } from "../services/wallet-settlement.service"
+import { apiClient } from "@/services/api/client"
+import { endpoints } from "@/services/api/endpoints"
+import { env } from "@/app/config/env"
 import type {
   CustomerWalletSettlement,
   SettlementAllocation,
@@ -45,6 +48,11 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
   const [amounts, setAmounts] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [updatingPolicy, setUpdatingPolicy] = useState(false)
+  const [transactionPin, setTransactionPin] = useState("")
+  const [twoFactorCode, setTwoFactorCode] = useState("")
+  const [twoFactorChallengeId, setTwoFactorChallengeId] = useState("")
+  const [twoFactorResourceRef, setTwoFactorResourceRef] = useState("")
+  const [twoFactorDestination, setTwoFactorDestination] = useState("")
 
   useEffect(() => {
     let active = true
@@ -136,16 +144,48 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
       notify("Allocation total exceeds the available wallet balance")
       return
     }
+    const resourceRef = JSON.stringify({
+      userId: customerId,
+      allocations: selected
+        .map((item) => ({ type: item.type, ref: item.ref, amount: Math.round(item.amount * 100) / 100 }))
+        .sort((a, b) => `${a.type}:${a.ref}`.localeCompare(`${b.type}:${b.ref}`)),
+    })
+    const live = !env.VITE_ENABLE_MOCKS
+    if (live && (!twoFactorChallengeId || twoFactorResourceRef !== resourceRef)) {
+      if (!/^\d{4}$/.test(transactionPin)) { notify("Enter the MFI wallet PIN first"); return }
+      setSaving(true)
+      try {
+        const result = await apiClient.post<{ challengeId: string; destination: string }>(endpoints.mfiSecurity.requestTwoFactorCode, {
+          pin: transactionPin,
+          purpose: "CUSTOMER_WALLET_SETTLEMENT",
+          resourceRef,
+        }, { timeoutMs: 35_000 })
+        setTwoFactorChallengeId(result.challengeId)
+        setTwoFactorResourceRef(resourceRef)
+        setTwoFactorCode("")
+        setTwoFactorDestination(result.destination)
+        notify(`Verification code sent to ${result.destination}`)
+      } catch (error) {
+        notify(error instanceof Error ? error.message : "Could not send the verification code")
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+    if (live && !/^\d{6}$/.test(twoFactorCode)) { notify("Enter the six-digit code sent to your email"); return }
     setSaving(true)
     try {
-      const result = await walletSettlementService.distribute(organizationId, customerId, selected)
+      const authorization = live ? { pin: transactionPin, challengeId: twoFactorChallengeId, twoFactorCode } : undefined
+      const result = await walletSettlementService.distribute(organizationId, customerId, selected, authorization)
       const refreshed = await walletSettlementService.getCustomer(organizationId, customerId)
       setCustomerData(refreshed)
       setAmounts({})
+      setTwoFactorChallengeId(""); setTwoFactorResourceRef(""); setTwoFactorCode(""); setTransactionPin("")
       notify(
         `${result.settledCount} obligation${result.settledCount === 1 ? "" : "s"} settled · ${currency.format(result.amountDebited)}`,
       )
     } catch (error) {
+      setTwoFactorChallengeId(""); setTwoFactorResourceRef(""); setTwoFactorCode("")
       notify(error instanceof Error ? error.message : "Could not distribute wallet funds")
     } finally {
       setSaving(false)
@@ -222,6 +262,7 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
                   setCustomerData(null)
                   setCustomerStatus(nextCustomerId ? "loading" : "ready")
                   setAmounts({})
+                  setTwoFactorChallengeId(""); setTwoFactorResourceRef(""); setTwoFactorCode("")
                 }}
               >
                 <option value="">Select a customer</option>
@@ -297,7 +338,7 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
                               placeholder="Enter amount"
                               value={amounts[key] ?? ""}
                               disabled={walletUnavailable || saving}
-                              onChange={(event) => setAmounts((current) => ({ ...current, [key]: event.target.value }))}
+                              onChange={(event) => { setAmounts((current) => ({ ...current, [key]: event.target.value })); setTwoFactorChallengeId(""); setTwoFactorResourceRef(""); setTwoFactorCode("") }}
                             />
                           </label>
                         </div>
@@ -306,17 +347,20 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
                   </div>
                   <div className="settlement-submit">
                     <span>Unallocated balance remains in the customer wallet.</span>
+                    {!env.VITE_ENABLE_MOCKS && <Field label="MFI transaction PIN" type="password" value={transactionPin} onChange={(value) => { setTransactionPin(value.replace(/\D/g, "").slice(0, 4)); setTwoFactorChallengeId(""); setTwoFactorCode("") }} />}
+                    {!env.VITE_ENABLE_MOCKS && twoFactorChallengeId && <Field label={`Email code sent to ${twoFactorDestination}`} value={twoFactorCode} onChange={(value) => setTwoFactorCode(value.replace(/\D/g, "").slice(0, 6))} />}
                     <Button
                       disabled={
                         !canEdit ||
                         walletUnavailable ||
                         saving ||
                         allocationTotal <= 0 ||
-                        allocationTotal > (wallet?.balance ?? 0)
+                        allocationTotal > (wallet?.balance ?? 0) ||
+                        (!env.VITE_ENABLE_MOCKS && (!/^\d{4}$/.test(transactionPin) || (twoFactorChallengeId.length > 0 && !/^\d{6}$/.test(twoFactorCode))))
                       }
                       onClick={() => void saveDistribution()}
                     >
-                      {saving ? "Distributing…" : "Distribute funds"}
+                      {saving ? "Processing…" : !env.VITE_ENABLE_MOCKS && !twoFactorChallengeId ? "Send code after PIN" : !env.VITE_ENABLE_MOCKS && !twoFactorCode ? "Enter email code" : "Distribute funds"}
                     </Button>
                   </div>
                 </>

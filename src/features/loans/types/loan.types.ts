@@ -381,6 +381,8 @@ export interface RecordRepaymentInput {
   note?: string
   /** Staff wallet transaction PIN; required when recording against the live backend. */
   pin?: string
+  twoFactorChallengeId?: string
+  twoFactorCode?: string
 }
 
 export type { ApplicationType, FormResponse, LoanApplicationForm }

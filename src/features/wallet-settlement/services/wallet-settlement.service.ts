@@ -196,9 +196,11 @@ class ApiWalletSettlementRepository implements WalletSettlementRepository {
   async settleCustomerLoans(
     _organizationId: string,
     userId: string,
+    authorization?: { pin: string; challengeId: string; twoFactorCode: string },
   ): Promise<{ settledInstallments: number; amountDebited: number }> {
     return apiClient.post<{ settledInstallments: number; amountDebited: number }>(
       endpoints.walletSettlement.settleLoans(userId),
+      authorization,
     )
   }
 
@@ -206,8 +208,9 @@ class ApiWalletSettlementRepository implements WalletSettlementRepository {
     _organizationId: string,
     userId: string,
     allocations: SettlementAllocation[],
+    authorization?: { pin: string; challengeId: string; twoFactorCode: string },
   ): Promise<DistributionResult> {
-    return apiClient.post<DistributionResult>(endpoints.walletSettlement.distribute(userId), { allocations })
+    return apiClient.post<DistributionResult>(endpoints.walletSettlement.distribute(userId), { allocations, ...authorization })
   }
 }
 

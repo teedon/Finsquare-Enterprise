@@ -12,6 +12,9 @@ import {
 import { Button, Badge, Progress, SectionHeader } from "@/components/ui"
 import type { View } from "@/types"
 import type { IconType } from "@/icons"
+import { useEffect, useState } from "react"
+import { apiClient } from "@/services/api/client"
+import { endpoints } from "@/services/api/endpoints"
 
 export function GenericPage({ view, navigate }: { view: View; navigate: (view: View) => void }) {
   const config: Record<string, [string, string, IconType, string, { label: string; view: View }?]> = {
@@ -80,6 +83,15 @@ export function SettingsPage({
   notify: (text: string) => void
   onSignOut: () => void
 }) {
+  const [twoFactor, setTwoFactor] = useState<{ enabled: boolean; method: string; destination: string | null } | null>(null)
+  const [twoFactorLoaded, setTwoFactorLoaded] = useState(false)
+  useEffect(() => {
+    let active = true
+    void apiClient.get<{ enabled: boolean; method: string; destination: string | null }>(endpoints.mfiSecurity.twoFactorStatus)
+      .then((status) => { if (active) { setTwoFactor(status); setTwoFactorLoaded(true) } })
+      .catch(() => { if (active) setTwoFactorLoaded(true) })
+    return () => { active = false }
+  }, [])
   return (
     <div className="page">
       <SectionHeader
@@ -89,6 +101,19 @@ export function SettingsPage({
         actions={<Button variant="secondary" onClick={onSignOut}>Sign out</Button>}
       />
       <div className="appearance-layout">
+        <section className="panel appearance-panel">
+          <div className="panel-head">
+            <div>
+              <b>MFI transaction two-factor verification</b>
+              <span>Required after the wallet PIN for loan and Esusu disbursements, manual repayments, customer wallet settlements and bulk data purchases.</span>
+            </div>
+          </div>
+          <p className="text-sm" style={{ color: "var(--muted)" }}>
+            {twoFactor?.enabled
+              ? `Enabled · verification codes are sent to ${twoFactor.destination ?? "your registered email"}.`
+              : twoFactorLoaded ? "Status unavailable. Financial actions remain protected by backend verification." : "Loading your MFI security status…"}
+          </p>
+        </section>
         <section className="panel appearance-panel">
           <div className="panel-head">
             <div>
