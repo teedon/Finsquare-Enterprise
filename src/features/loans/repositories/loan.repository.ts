@@ -48,7 +48,7 @@ export interface LoanRepository {
     notes: string,
     signedForm: boolean,
   ): Promise<void>
-  disburse(appIds: string[], method: DisbursementMethod, pin?: string): Promise<Loan[]>
+  disburse(appIds: string[], method: DisbursementMethod, pin?: string, twoFactorChallengeId?: string, twoFactorCode?: string): Promise<Loan[]>
   recordRepayment(input: RecordRepaymentInput): Promise<LoanRepayment>
   startRecovery(loanId: string): Promise<void>
   recoveryAction(c: RecoveryCase, type: string, text: string, status?: RecoveryStatus): Promise<void>

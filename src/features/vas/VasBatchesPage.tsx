@@ -60,6 +60,8 @@ export default function VasBatchesPage() {
   const [plans, setPlans] = useState<Record<string, Plan[]>>({})
   const [selected, setSelected] = useState<Record<string, Plan>>({})
   const [pin, setPin] = useState("")
+  const [twoFactorCode, setTwoFactorCode] = useState("")
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState<{ id: string; batchId: string; purpose: "VAS_BULK_APPROVE" | "VAS_BULK_RETRY"; destination: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [refreshingStatusRowId, setRefreshingStatusRowId] = useState<string | null>(null)
   const [error, setError] = useState("")
@@ -205,22 +207,48 @@ export default function VasBatchesPage() {
     finally { setBusy(false) }
   }
 
+  async function requestTwoFactorCode(purpose: "VAS_BULK_APPROVE" | "VAS_BULK_RETRY") {
+    if (!active || !pin) return
+    setBusy(true); setError(""); setMessage("")
+    try {
+      const result = await apiClient.post<{ challengeId: string; destination: string }>(endpoints.mfiSecurity.requestTwoFactorCode, {
+        pin,
+        purpose,
+        resourceRef: active.id,
+      }, { timeoutMs: 35_000 })
+      setTwoFactorChallenge({ id: result.challengeId, batchId: active.id, purpose, destination: result.destination })
+      setTwoFactorCode("")
+      setMessage(`Verification code sent to ${result.destination}. It expires in 5 minutes.`)
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not send the verification code") }
+    finally { setBusy(false) }
+  }
+
   async function approve() {
     if (!active) return
+    if (twoFactorChallenge?.batchId !== active.id || twoFactorChallenge.purpose !== "VAS_BULK_APPROVE") {
+      await requestTwoFactorCode("VAS_BULK_APPROVE")
+      return
+    }
+    if (!/^\d{6}$/.test(twoFactorCode)) { setError("Enter the six-digit code sent to your email"); return }
     setBusy(true); setError("")
-    try { const batch = await apiClient.post<Batch>(endpoints.vasBatches.approve(active.id), { pin }); setPin(""); setActive(batch); await refresh(batch.id); await loadStats(); setMessage("Batch approved and queued for disbursement") }
-    catch (e) { setError(e instanceof Error ? e.message : "Approval failed") }
+    try { const batch = await apiClient.post<Batch>(endpoints.vasBatches.approve(active.id), { pin, challengeId: twoFactorChallenge.id, twoFactorCode }); setPin(""); setTwoFactorCode(""); setTwoFactorChallenge(null); setActive(batch); await refresh(batch.id); await loadStats(); setMessage("Batch approved and queued for disbursement") }
+    catch (e) { setTwoFactorChallenge(null); setTwoFactorCode(""); setError(e instanceof Error ? e.message : "Approval failed") }
     finally { setBusy(false) }
   }
 
   async function retryFailedPurchases() {
     if (!active || !pin) return
+    if (twoFactorChallenge?.batchId !== active.id || twoFactorChallenge.purpose !== "VAS_BULK_RETRY") {
+      await requestTwoFactorCode("VAS_BULK_RETRY")
+      return
+    }
+    if (!/^\d{6}$/.test(twoFactorCode)) { setError("Enter the six-digit code sent to your email"); return }
     setBusy(true); setError("")
     try {
-      const batch = await apiClient.post<Batch>(endpoints.vasBatches.retryFailed(active.id), { pin })
-      setPin(""); setActive(batch); await refresh(batch.id); await loadStats()
+      const batch = await apiClient.post<Batch>(endpoints.vasBatches.retryFailed(active.id), { pin, challengeId: twoFactorChallenge.id, twoFactorCode })
+      setPin(""); setTwoFactorCode(""); setTwoFactorChallenge(null); setActive(batch); await refresh(batch.id); await loadStats()
       setMessage("Failed purchases were re-queued for disbursement")
-    } catch (e) { setError(e instanceof Error ? e.message : "Unable to retry failed purchases") }
+    } catch (e) { setTwoFactorChallenge(null); setTwoFactorCode(""); setError(e instanceof Error ? e.message : "Unable to retry failed purchases") }
     finally { setBusy(false) }
   }
 
@@ -314,6 +342,10 @@ export default function VasBatchesPage() {
       {["PARTIAL", "FAILED", "PROCESSING"].includes(active.status) && retryableRows.length > 0 && can("vas.approve") && <div className="flex flex-wrap items-end gap-3 rounded-lg border border-red-200 bg-red-50 p-4"><div className="mr-auto"><h3 className="font-semibold text-red-900">Retry rejected purchases</h3><p className="mt-1 text-sm text-red-800">{retryableRows.length} failed {retryableRows.length === 1 ? "recipient" : "recipients"} · {money(retryTotal)}. Any prior unrefunded rejection will be reversed before retrying. Check the provider error details before retrying.</p></div><label className="grid gap-1 text-sm font-medium">Community wallet PIN<input type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2" /></label><button disabled={busy || !pin} onClick={() => void retryFailedPurchases()} className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Queuing…" : `Retry ${retryableRows.length} rejected`}</button></div>}
       {active.status === "VALIDATING" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-blue-50 p-3"><p className="text-sm text-blue-800">Checking phone numbers and detecting their mobile networks. You can retry rows that remain stuck or had a network lookup failure.</p>{can("vas.create") && <button disabled={busy} onClick={() => void validate()} className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-semibold text-blue-800 disabled:opacity-50">{busy ? "Retrying…" : "Retry network checks"}</button>}</div>}
       {active.status === "PROCESSING" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-blue-50 p-3"><p className="text-sm text-blue-800">Disbursement is in progress. Pending purchases can be resumed; processing purchases are checked with the provider without resubmitting them.</p>{unfinishedRowsCount > 0 && can("vas.approve") && <button disabled={busy} onClick={() => void refreshUnfinishedRows()} className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-semibold text-blue-800 disabled:opacity-50">{busy ? "Refreshing…" : `Refresh ${unfinishedRowsCount} unfinished`}</button>}</div>}
+    </section>}
+    {active && twoFactorChallenge?.batchId === active.id && <section className="mx-auto mt-4 flex max-w-3xl flex-wrap items-end gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
+      <label className="grid gap-1 text-sm font-medium">Email verification code<span className="text-xs font-normal text-slate-600">Sent to {twoFactorChallenge.destination} · expires in 5 minutes</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value.replace(/\D/g, "").slice(0, 6))} className="rounded-lg border border-slate-300 bg-white px-3 py-2" /></label>
+      <button type="button" disabled={busy} onClick={() => void requestTwoFactorCode(twoFactorChallenge.purpose)} className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-semibold text-blue-800">Resend code</button>
     </section>}
   </main>
 }

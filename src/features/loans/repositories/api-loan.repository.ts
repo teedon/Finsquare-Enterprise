@@ -789,7 +789,7 @@ export class ApiLoanRepository implements LoanRepository {
     })
     this.notify()
   }
-  async disburse(appIds: string[], method: DisbursementMethod, pin?: string): Promise<Loan[]> {
+  async disburse(appIds: string[], method: DisbursementMethod, pin?: string, twoFactorChallengeId?: string, twoFactorCode?: string): Promise<Loan[]> {
     if (!pin || !/^\d{4}$/.test(pin)) {
       throw new ApiError("Enter your 4-digit transaction PIN to disburse loans", "validation")
     }
@@ -798,6 +798,8 @@ export class ApiLoanRepository implements LoanRepository {
       {
         ids: appIds,
         pin,
+        twoFactorChallengeId,
+        twoFactorCode,
         destination: method === "Wallet credit" ? "CUSTOMER_WALLET" : "BANK_ACCOUNT",
       },
     )
@@ -830,6 +832,8 @@ export class ApiLoanRepository implements LoanRepository {
       reference: input.reference || undefined,
       note: input.note || undefined,
       pin: input.pin,
+      twoFactorChallengeId: input.twoFactorChallengeId,
+      twoFactorCode: input.twoFactorCode,
     })
     this.notify()
     return {

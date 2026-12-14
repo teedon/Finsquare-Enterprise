@@ -3,6 +3,8 @@ import { Field, SelectField } from "@/components/ui"
 import { calculateLoan } from "../domain/calculations"
 import { ActionModal, PagedTable, money, type LoanCtx } from "./LoanUi"
 import type { DisbursementMethod, LoanApplication } from "../types/loan.types"
+import { apiClient } from "@/services/api/client"
+import { endpoints } from "@/services/api/endpoints"
 
 export function DisbursementModal({ apps, ctx, onClose, onDone }: { apps: LoanApplication[]; ctx: LoanCtx; onClose: () => void; onDone?: (loanIds: string[]) => void }) {
   // The product decides where its money may go, so the modal only offers destinations valid for
@@ -13,6 +15,36 @@ export function DisbursementModal({ apps, ctx, onClose, onDone }: { apps: LoanAp
   const options: DisbursementMethod[] = walletOnly ? ["Wallet credit"] : bankOnly ? ["Bank transfer"] : ["Bank transfer", "Wallet credit"]
   const [method, setMethod] = useState<DisbursementMethod>(options[0])
   const [pin, setPin] = useState("")
+  const [challengeId, setChallengeId] = useState("")
+  const [challengeResource, setChallengeResource] = useState("")
+  const [twoFactorCode, setTwoFactorCode] = useState("")
+  const [twoFactorDestination, setTwoFactorDestination] = useState("")
+  const [twoFactorError, setTwoFactorError] = useState("")
+  const [requestingCode, setRequestingCode] = useState(false)
+  const live = ctx.mode === "live"
+  const resourceRef = JSON.stringify({
+    ids: apps.map((app) => app.id).sort(),
+    destination: method === "Wallet credit" ? "CUSTOMER_WALLET" : "BANK_ACCOUNT",
+  })
+  const requestCode = async () => {
+    setRequestingCode(true)
+    setTwoFactorError("")
+    try {
+      const result = await apiClient.post<{ challengeId: string; destination: string }>(endpoints.mfiSecurity.requestTwoFactorCode, {
+        pin,
+        purpose: "LOAN_BATCH_DISBURSE",
+        resourceRef,
+      }, { timeoutMs: 35_000 })
+      setChallengeId(result.challengeId)
+      setChallengeResource(resourceRef)
+      setTwoFactorCode("")
+      setTwoFactorDestination(result.destination)
+    } catch (error) {
+      setTwoFactorError(error instanceof Error ? error.message : "Could not send the verification code")
+    } finally {
+      setRequestingCode(false)
+    }
+  }
   const rows = apps.map((a) => {
     const s = calculateLoan({ ...a.terms, amount: a.approvedAmount ?? a.terms.amount })
     return { a, s, dest: method === "Wallet credit" ? "Customer internal wallet" : "Verified bank account" }
@@ -21,15 +53,24 @@ export function DisbursementModal({ apps, ctx, onClose, onDone }: { apps: LoanAp
   const approved = apps.every((a) => ["Approved", "Offer Accepted"].includes(a.status))
   return (
     <ActionModal wide title={apps.length > 1 ? `Bulk disbursement (${apps.length} loans)` : "Disburse loan"} onClose={onClose} submitLabel={`Disburse ${money(net)}`}
-      disabled={!approved || !/^\d{4}$/.test(pin)}
+      disabled={!approved || !/^\d{4}$/.test(pin) || (live && (!challengeId || challengeResource !== resourceRef || !/^\d{6}$/.test(twoFactorCode)))}
       onSubmit={async () => {
-        const loans = await ctx.service.disburse(apps.map((a) => a.id), method, pin)
+        const loans = await ctx.service.disburse(apps.map((a) => a.id), method, pin, challengeId || undefined, twoFactorCode || undefined)
         ctx.notify(`${loans.length} loan(s) disbursed — repayment schedules are now active`)
         onDone?.(loans.map((l) => l.id))
       }}>
       <div className="form-grid" style={{ marginBottom: 14 }}>
         <SelectField label="Disbursement destination" value={method} options={options} onChange={(value) => setMethod(value as DisbursementMethod)} />
         <Field label="Transaction PIN" type="password" value={pin} placeholder="4-digit transaction PIN" onChange={setPin} />
+        {live && <div className="field span-2">
+          <span>Two-factor verification</span>
+          {!challengeId || challengeResource !== resourceRef ? <button type="button" className="btn btn-secondary" disabled={!/^\d{4}$/.test(pin) || requestingCode} onClick={() => { setChallengeId(""); void requestCode() }}>{requestingCode ? "Sending code…" : "Send code after PIN"}</button> : <>
+            <span style={{ color: "var(--muted)" }}>Code emailed to {twoFactorDestination}. It expires in 5 minutes.</span>
+            <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit email code" />
+            <button type="button" className="btn btn-secondary" disabled={requestingCode} onClick={() => { setChallengeId(""); void requestCode() }}>{requestingCode ? "Sending code…" : "Resend code"}</button>
+          </>}
+          {twoFactorError && <small style={{ color: "var(--red-text)" }}>{twoFactorError}</small>}
+        </div>}
       </div>
       <div className="table-panel">
         <PagedTable rows={rows} rowKey={(r) => r.a.id} pageSize={6}
