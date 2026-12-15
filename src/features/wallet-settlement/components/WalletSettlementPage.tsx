@@ -53,6 +53,7 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
   const [twoFactorChallengeId, setTwoFactorChallengeId] = useState("")
   const [twoFactorResourceRef, setTwoFactorResourceRef] = useState("")
   const [twoFactorDestination, setTwoFactorDestination] = useState("")
+  const [twoFactorMethod, setTwoFactorMethod] = useState<"EMAIL" | "AUTHENTICATOR">("EMAIL")
 
   useEffect(() => {
     let active = true
@@ -155,7 +156,7 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
       if (!/^\d{4}$/.test(transactionPin)) { notify("Enter the MFI wallet PIN first"); return }
       setSaving(true)
       try {
-        const result = await apiClient.post<{ challengeId: string; destination: string }>(endpoints.mfiSecurity.requestTwoFactorCode, {
+        const result = await apiClient.post<{ challengeId: string; destination: string | null; method?: "EMAIL" | "AUTHENTICATOR" }>(endpoints.mfiSecurity.requestTwoFactorCode, {
           pin: transactionPin,
           purpose: "CUSTOMER_WALLET_SETTLEMENT",
           resourceRef,
@@ -164,7 +165,8 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
         setTwoFactorResourceRef(resourceRef)
         setTwoFactorCode("")
         setTwoFactorDestination(result.destination)
-        notify(`Verification code sent to ${result.destination}`)
+        setTwoFactorMethod(result.method ?? "EMAIL")
+        notify(result.method === "AUTHENTICATOR" ? "Enter the current code from your authenticator app" : `Verification code sent to ${result.destination}`)
       } catch (error) {
         notify(error instanceof Error ? error.message : "Could not send the verification code")
       } finally {
@@ -172,7 +174,7 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
       }
       return
     }
-    if (live && !/^\d{6}$/.test(twoFactorCode)) { notify("Enter the six-digit code sent to your email"); return }
+    if (live && !(twoFactorMethod === "AUTHENTICATOR" ? /^(?:\d{6}|\d{6}-[a-f0-9]{8})$/i.test(twoFactorCode) : /^\d{6}$/.test(twoFactorCode))) { notify(twoFactorMethod === "AUTHENTICATOR" ? "Enter the authenticator code or a saved recovery code" : "Enter the six-digit code sent to your email"); return }
     setSaving(true)
     try {
       const authorization = live ? { pin: transactionPin, challengeId: twoFactorChallengeId, twoFactorCode } : undefined
@@ -348,7 +350,7 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
                   <div className="settlement-submit">
                     <span>Unallocated balance remains in the customer wallet.</span>
                     {!env.VITE_ENABLE_MOCKS && <Field label="MFI transaction PIN" type="password" value={transactionPin} onChange={(value) => { setTransactionPin(value.replace(/\D/g, "").slice(0, 4)); setTwoFactorChallengeId(""); setTwoFactorCode("") }} />}
-                    {!env.VITE_ENABLE_MOCKS && twoFactorChallengeId && <Field label={`Email code sent to ${twoFactorDestination}`} value={twoFactorCode} onChange={(value) => setTwoFactorCode(value.replace(/\D/g, "").slice(0, 6))} />}
+                    {!env.VITE_ENABLE_MOCKS && twoFactorChallengeId && <Field label={twoFactorMethod === "AUTHENTICATOR" ? "Authenticator or recovery code" : `Email code sent to ${twoFactorDestination}`} value={twoFactorCode} onChange={(value) => setTwoFactorCode(value.replace(/[^0-9a-f-]/gi, "").slice(0, 15))} />}
                     <Button
                       disabled={
                         !canEdit ||

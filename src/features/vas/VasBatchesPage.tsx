@@ -12,6 +12,7 @@ type BatchStats = { batchCount: number; totalRecipients: number; deliveredRecipi
 type PreviewRow = { name?: string; phone: string }
 type CheckedPreviewRow = PreviewRow & { rowNumber: number; normalizedPhone: string; likelyNetwork: string | null; error: string | null }
 const money = (value: string | number) => `₦${Number(value).toLocaleString("en-NG")}`
+const validTwoFactorCode = (value: string) => /^(?:\d{6}|\d{6}-[a-f0-9]{8})$/i.test(value)
 
 function normalizePreviewPhone(value: string): string {
   const phone = value.trim().replace(/[\s()-]/g, "")
@@ -61,7 +62,7 @@ export default function VasBatchesPage() {
   const [selected, setSelected] = useState<Record<string, Plan>>({})
   const [pin, setPin] = useState("")
   const [twoFactorCode, setTwoFactorCode] = useState("")
-  const [twoFactorChallenge, setTwoFactorChallenge] = useState<{ id: string; batchId: string; purpose: "VAS_BULK_APPROVE" | "VAS_BULK_RETRY"; destination: string } | null>(null)
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState<{ id: string; batchId: string; purpose: "VAS_BULK_APPROVE" | "VAS_BULK_RETRY"; destination: string | null; method: "EMAIL" | "AUTHENTICATOR" } | null>(null)
   const [busy, setBusy] = useState(false)
   const [refreshingStatusRowId, setRefreshingStatusRowId] = useState<string | null>(null)
   const [error, setError] = useState("")
@@ -211,14 +212,15 @@ export default function VasBatchesPage() {
     if (!active || !pin) return
     setBusy(true); setError(""); setMessage("")
     try {
-      const result = await apiClient.post<{ challengeId: string; destination: string }>(endpoints.mfiSecurity.requestTwoFactorCode, {
+      const result = await apiClient.post<{ challengeId: string; destination: string | null; method?: "EMAIL" | "AUTHENTICATOR" }>(endpoints.mfiSecurity.requestTwoFactorCode, {
         pin,
         purpose,
         resourceRef: active.id,
       }, { timeoutMs: 35_000 })
-      setTwoFactorChallenge({ id: result.challengeId, batchId: active.id, purpose, destination: result.destination })
+      const method = result.method ?? "EMAIL"
+      setTwoFactorChallenge({ id: result.challengeId, batchId: active.id, purpose, destination: result.destination, method })
       setTwoFactorCode("")
-      setMessage(`Verification code sent to ${result.destination}. It expires in 5 minutes.`)
+      setMessage(method === "AUTHENTICATOR" ? "Open your authenticator app and enter the current code." : `Verification code sent to ${result.destination}. It expires in 5 minutes.`)
     } catch (e) { setError(e instanceof Error ? e.message : "Could not send the verification code") }
     finally { setBusy(false) }
   }
@@ -229,7 +231,7 @@ export default function VasBatchesPage() {
       await requestTwoFactorCode("VAS_BULK_APPROVE")
       return
     }
-    if (!/^\d{6}$/.test(twoFactorCode)) { setError("Enter the six-digit code sent to your email"); return }
+    if (!validTwoFactorCode(twoFactorCode)) { setError("Enter the six-digit code or a saved recovery code"); return }
     setBusy(true); setError("")
     try { const batch = await apiClient.post<Batch>(endpoints.vasBatches.approve(active.id), { pin, challengeId: twoFactorChallenge.id, twoFactorCode }); setPin(""); setTwoFactorCode(""); setTwoFactorChallenge(null); setActive(batch); await refresh(batch.id); await loadStats(); setMessage("Batch approved and queued for disbursement") }
     catch (e) { setTwoFactorChallenge(null); setTwoFactorCode(""); setError(e instanceof Error ? e.message : "Approval failed") }
@@ -242,7 +244,7 @@ export default function VasBatchesPage() {
       await requestTwoFactorCode("VAS_BULK_RETRY")
       return
     }
-    if (!/^\d{6}$/.test(twoFactorCode)) { setError("Enter the six-digit code sent to your email"); return }
+    if (!validTwoFactorCode(twoFactorCode)) { setError("Enter the six-digit code or a saved recovery code"); return }
     setBusy(true); setError("")
     try {
       const batch = await apiClient.post<Batch>(endpoints.vasBatches.retryFailed(active.id), { pin, challengeId: twoFactorChallenge.id, twoFactorCode })
@@ -344,8 +346,8 @@ export default function VasBatchesPage() {
       {active.status === "PROCESSING" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-blue-50 p-3"><p className="text-sm text-blue-800">Disbursement is in progress. Pending purchases can be resumed; processing purchases are checked with the provider without resubmitting them.</p>{unfinishedRowsCount > 0 && can("vas.approve") && <button disabled={busy} onClick={() => void refreshUnfinishedRows()} className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-semibold text-blue-800 disabled:opacity-50">{busy ? "Refreshing…" : `Refresh ${unfinishedRowsCount} unfinished`}</button>}</div>}
     </section>}
     {active && twoFactorChallenge?.batchId === active.id && <section className="mx-auto mt-4 flex max-w-3xl flex-wrap items-end gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
-      <label className="grid gap-1 text-sm font-medium">Email verification code<span className="text-xs font-normal text-slate-600">Sent to {twoFactorChallenge.destination} · expires in 5 minutes</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value.replace(/\D/g, "").slice(0, 6))} className="rounded-lg border border-slate-300 bg-white px-3 py-2" /></label>
-      <button type="button" disabled={busy} onClick={() => void requestTwoFactorCode(twoFactorChallenge.purpose)} className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-semibold text-blue-800">Resend code</button>
+      <label className="grid gap-1 text-sm font-medium">{twoFactorChallenge.method === "AUTHENTICATOR" ? "Authenticator code" : "Email verification code"}<span className="text-xs font-normal text-slate-600">{twoFactorChallenge.method === "AUTHENTICATOR" ? "Open your authenticator app · code changes every 30 seconds. A saved recovery code also works." : `Sent to ${twoFactorChallenge.destination} · expires in 5 minutes`}</span><input inputMode={twoFactorChallenge.method === "AUTHENTICATOR" ? "text" : "numeric"} autoComplete="one-time-code" autoCapitalize="none" maxLength={twoFactorChallenge.method === "AUTHENTICATOR" ? 15 : 6} value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value.replace(twoFactorChallenge.method === "AUTHENTICATOR" ? /[^0-9a-f-]/gi : /\D/g, "").slice(0, twoFactorChallenge.method === "AUTHENTICATOR" ? 15 : 6))} className="rounded-lg border border-slate-300 bg-white px-3 py-2" /></label>
+      {twoFactorChallenge.method === "EMAIL" && <button type="button" disabled={busy} onClick={() => void requestTwoFactorCode(twoFactorChallenge.purpose)} className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-semibold text-blue-800">Resend code</button>}
     </section>}
   </main>
 }
