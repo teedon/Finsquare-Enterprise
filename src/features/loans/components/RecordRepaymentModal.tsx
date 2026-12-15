@@ -20,6 +20,7 @@ export function RecordRepaymentModal({ ctx, loanId, onClose }: { ctx: LoanCtx; l
   const [challengeId, setChallengeId] = useState("")
   const [twoFactorCode, setTwoFactorCode] = useState("")
   const [twoFactorDestination, setTwoFactorDestination] = useState("")
+  const [twoFactorMethod, setTwoFactorMethod] = useState<"EMAIL" | "AUTHENTICATOR">("EMAIL")
   const [twoFactorError, setTwoFactorError] = useState("")
   const [requestingCode, setRequestingCode] = useState(false)
   const live = ctx.mode === "live"
@@ -27,7 +28,7 @@ export function RecordRepaymentModal({ ctx, loanId, onClose }: { ctx: LoanCtx; l
     setRequestingCode(true)
     setTwoFactorError("")
     try {
-      const result = await apiClient.post<{ challengeId: string; destination: string }>(endpoints.mfiSecurity.requestTwoFactorCode, {
+      const result = await apiClient.post<{ challengeId: string; destination: string | null; method?: "EMAIL" | "AUTHENTICATOR" }>(endpoints.mfiSecurity.requestTwoFactorCode, {
         pin: pin.trim(),
         purpose: "LOAN_REPAYMENT",
         resourceRef: id,
@@ -35,6 +36,7 @@ export function RecordRepaymentModal({ ctx, loanId, onClose }: { ctx: LoanCtx; l
       setChallengeId(result.challengeId)
       setTwoFactorCode("")
       setTwoFactorDestination(result.destination)
+      setTwoFactorMethod(result.method ?? "EMAIL")
     } catch (error) {
       setTwoFactorError(error instanceof Error ? error.message : "Could not send the verification code")
     } finally {
@@ -46,7 +48,7 @@ export function RecordRepaymentModal({ ctx, loanId, onClose }: { ctx: LoanCtx; l
   const over = loan && amount > loan.outstanding
   const pinValid = pin.trim().length === 4
   return (
-    <ActionModal title="Record repayment" onClose={onClose} submitLabel="Record repayment" disabled={!loan || !(amount > 0) || !!over || !pinValid || (live && (!challengeId || !/^\d{6}$/.test(twoFactorCode)))}
+    <ActionModal title="Record repayment" onClose={onClose} submitLabel="Record repayment" disabled={!loan || !(amount > 0) || !!over || !pinValid || (live && (!challengeId || !(twoFactorMethod === "AUTHENTICATOR" ? /^(?:\d{6}|\d{6}-[a-f0-9]{8})$/i.test(twoFactorCode) : /^\d{6}$/.test(twoFactorCode))))}
       onSubmit={async () => {
         await ctx.service.recordRepayment({ loanId: id, amount, method, date, reference, note, pin: pin.trim(), twoFactorChallengeId: challengeId || undefined, twoFactorCode: twoFactorCode || undefined })
         if (method === "Cash" && loan) {
@@ -70,9 +72,9 @@ export function RecordRepaymentModal({ ctx, loanId, onClose }: { ctx: LoanCtx; l
         {live && <div className="field span-2">
           <span>Two-factor verification</span>
           {!challengeId ? <button type="button" className="btn btn-secondary" disabled={!pinValid || requestingCode} onClick={() => void requestCode()}>{requestingCode ? "Sending code…" : "Send code after PIN"}</button> : <>
-            <span style={{ color: "var(--muted)" }}>Code emailed to {twoFactorDestination}. It expires in 5 minutes.</span>
-            <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit email code" />
-            <button type="button" className="btn btn-secondary" disabled={requestingCode} onClick={() => { setChallengeId(""); void requestCode() }}>{requestingCode ? "Sending code…" : "Resend code"}</button>
+            <span style={{ color: "var(--muted)" }}>{twoFactorMethod === "AUTHENTICATOR" ? "Enter the current code from your authenticator app or a saved recovery code." : `Code emailed to ${twoFactorDestination}. It expires in 5 minutes.`}</span>
+            <input inputMode="text" autoComplete="one-time-code" autoCapitalize="none" maxLength={15} value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value.replace(/[^0-9a-f-]/gi, "").slice(0, 15))} placeholder={twoFactorMethod === "AUTHENTICATOR" ? "Authenticator or recovery code" : "6-digit email code"} />
+            {twoFactorMethod === "EMAIL" && <button type="button" className="btn btn-secondary" disabled={requestingCode} onClick={() => { setChallengeId(""); void requestCode() }}>{requestingCode ? "Sending code…" : "Resend code"}</button>}
           </>}
           {twoFactorError && <small style={{ color: "var(--red-text)" }}>{twoFactorError}</small>}
         </div>}

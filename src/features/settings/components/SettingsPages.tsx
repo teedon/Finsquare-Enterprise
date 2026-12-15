@@ -110,7 +110,9 @@ export function SettingsPage({
           </div>
           <p className="text-sm" style={{ color: "var(--muted)" }}>
             {twoFactor?.enabled
-              ? `Enabled · verification codes are sent to ${twoFactor.destination ?? "your registered email"}.`
+              ? twoFactor.method === "AUTHENTICATOR"
+                ? "Enabled · use your authenticator app after your transaction PIN."
+                : `Enabled · verification codes are sent to ${twoFactor.destination ?? "your registered email"}.`
               : twoFactorLoaded ? "Status unavailable. Financial actions remain protected by backend verification." : "Loading your MFI security status…"}
           </p>
         </section>
