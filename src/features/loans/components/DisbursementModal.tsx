@@ -39,7 +39,7 @@ export function DisbursementModal({ apps, ctx, onClose, onDone }: { apps: LoanAp
       setChallengeId(result.challengeId)
       setChallengeResource(resourceRef)
       setTwoFactorCode("")
-      setTwoFactorDestination(result.destination)
+      setTwoFactorDestination(result.destination ?? "")
       setTwoFactorMethod(result.method ?? "EMAIL")
     } catch (error) {
       setTwoFactorError(error instanceof Error ? error.message : "Could not send the verification code")

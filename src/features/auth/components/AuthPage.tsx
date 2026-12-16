@@ -4,6 +4,7 @@ import Brand, { BrandMark } from "@/components/layout/Brand"
 import { validate, type FieldErrors } from "@/lib/validation/zod"
 import { ArrowRight } from "@/icons"
 import type { CommunityMembership } from "@/features/communities/types"
+import type { DeviceVerificationChallenge } from "../types"
 import { loginSchema } from "../schemas/auth.schema"
 import { useAuth } from "../hooks/useAuth"
 import { authService } from "../services/auth.service"
@@ -17,11 +18,12 @@ import { authService } from "../services/auth.service"
  * picks which one to enter.
  */
 export default function AuthPage({ onSignUp }: { onSignUp: () => void }) {
-  const { signIn, pending, error } = useAuth()
+  const { signIn, verifyDevice, clearError, pending, error } = useAuth()
   const [credentials, setCredentials] = useState({ email: "", password: "" })
   const [errors, setErrors] = useState<FieldErrors>({})
   const [selecting, setSelecting] = useState(false)
   const [communities, setCommunities] = useState<CommunityMembership[]>([])
+  const [deviceChallenge, setDeviceChallenge] = useState<DeviceVerificationChallenge | null>(null)
   const [showPassword, setShowPassword] = useState(false)
   const [recovering, setRecovering] = useState(false)
   const [resetStep, setResetStep] = useState<"request" | "verify" | "password">("request")
@@ -46,6 +48,11 @@ export default function AuthPage({ onSignUp }: { onSignUp: () => void }) {
     if (outcome.needsSelection) {
       setCommunities(outcome.communities)
       setSelecting(true)
+    } else if (outcome.deviceVerification) {
+      setDeviceChallenge(outcome.deviceVerification)
+      setSelecting(false)
+      setCommunities([])
+      setCredentials((current) => ({ ...current, password: "" }))
     }
   }
 
@@ -57,7 +64,19 @@ export default function AuthPage({ onSignUp }: { onSignUp: () => void }) {
     })
     if (outcome.needsSelection) {
       setCommunities(outcome.communities)
+    } else if (outcome.deviceVerification) {
+      setDeviceChallenge(outcome.deviceVerification)
+      setSelecting(false)
+      setCommunities([])
+      setCredentials((current) => ({ ...current, password: "" }))
     }
+  }
+
+  const resetToLogin = () => {
+    setDeviceChallenge(null)
+    setSelecting(false)
+    setCommunities([])
+    clearError()
   }
 
   const requestReset = async (event: React.FormEvent) => {
@@ -292,6 +311,33 @@ export default function AuthPage({ onSignUp }: { onSignUp: () => void }) {
                 </form>
               )}
             </section>
+          ) : deviceChallenge ? (
+            <div className="onb-community-picker">
+              <p className="onb-community-picker-note">
+                Your account is protected by a registered device. Use your device or security key to finish signing in.
+              </p>
+              {error && (
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <div className="onb-actions">
+                <button
+                  type="button"
+                  className="onb-link"
+                  disabled={pending}
+                  onClick={resetToLogin}
+                >
+                  Back to log in
+                </button>
+                <Button
+                  onClick={() => void verifyDevice(deviceChallenge)}
+                  disabled={pending}
+                >
+                  {pending ? "Waiting for device…" : "Verify with device"} <ArrowRight size={14} />
+                </Button>
+              </div>
+            </div>
           ) : selecting ? (
             <div className="onb-community-picker">
               <p className="onb-community-picker-note">

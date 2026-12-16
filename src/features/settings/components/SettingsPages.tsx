@@ -15,6 +15,7 @@ import type { IconType } from "@/icons"
 import { useEffect, useState } from "react"
 import { apiClient } from "@/services/api/client"
 import { endpoints } from "@/services/api/endpoints"
+import DeviceSecurityPanel from "./DeviceSecurityPanel"
 
 export function GenericPage({ view, navigate }: { view: View; navigate: (view: View) => void }) {
   const config: Record<string, [string, string, IconType, string, { label: string; view: View }?]> = {
@@ -116,6 +117,7 @@ export function SettingsPage({
               : twoFactorLoaded ? "Status unavailable. Financial actions remain protected by backend verification." : "Loading your MFI security status…"}
           </p>
         </section>
+        <DeviceSecurityPanel notify={notify} />
         <section className="panel appearance-panel">
           <div className="panel-head">
             <div>

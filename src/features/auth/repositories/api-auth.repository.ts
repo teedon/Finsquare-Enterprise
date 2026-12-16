@@ -1,7 +1,18 @@
 import { apiClient, endpoints } from "@/services/api"
 import { mapMfiMembership, type MfiRole } from "@/features/communities/domain/mfi-membership"
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+} from "@simplewebauthn/browser"
 import type { AuthRepository } from "./auth.repository"
-import type { AuthOutcome, AuthResult, Session, SignInCredentials, SignUpInput } from "../types"
+import type {
+  AuthOutcome,
+  AuthResult,
+  DeviceVerificationChallenge,
+  Session,
+  SignInCredentials,
+  SignUpInput,
+} from "../types"
 
 /** Backend response shape after the client unwraps `{ success, data }`. */
 interface MfiLoginData {
@@ -47,6 +58,25 @@ interface MfiCommunity {
   details?: { profile?: Record<string, unknown>; corporate?: Record<string, unknown> } | null
 }
 
+interface MfiDeviceVerificationData {
+  requiresDeviceVerification: true
+  challengeId: string
+  options: PublicKeyCredentialRequestOptionsJSON
+}
+
+function assertDeviceChallenge(data: MfiDeviceVerificationData): DeviceVerificationChallenge {
+  if (!data.challengeId || typeof data.challengeId !== "string") {
+    throw new Error("The server returned an invalid device verification challenge.")
+  }
+  if (!data.options || typeof data.options !== "object") {
+    throw new Error("The server returned invalid device verification options.")
+  }
+  return {
+    challengeId: data.challengeId,
+    options: data.options,
+  }
+}
+
 function displayName(user: MfiLoginData["user"]): string {
   const combined = [user.firstName, user.lastName].filter(Boolean).join(" ")
   return user.fullName || combined || user.email
@@ -84,11 +114,20 @@ function mapAuthResult(data: MfiLoginData): AuthResult {
  */
 export class ApiAuthRepository implements AuthRepository {
   async signIn(credentials: SignInCredentials): Promise<AuthOutcome> {
-    const response = await apiClient.post<MfiLoginData | MfiCommunitySelectionData>(endpoints.auth.login, {
+    const response = await apiClient.post<
+      MfiLoginData | MfiCommunitySelectionData | MfiDeviceVerificationData
+    >(endpoints.auth.login, {
       email: credentials.email,
       password: credentials.password,
       communityId: credentials.communityId,
     })
+
+    if ("requiresDeviceVerification" in response && response.requiresDeviceVerification) {
+      return {
+        status: "needs-device-verification",
+        challenge: assertDeviceChallenge(response),
+      }
+    }
 
     if ("requiresCommunitySelection" in response && response.requiresCommunitySelection) {
       return {
@@ -100,6 +139,17 @@ export class ApiAuthRepository implements AuthRepository {
     }
 
     return { status: "signed-in", result: mapAuthResult(response as MfiLoginData) }
+  }
+
+  async completeDeviceLogin(
+    challengeId: string,
+    response: AuthenticationResponseJSON,
+  ): Promise<AuthResult> {
+    const data = await apiClient.post<MfiLoginData>(endpoints.auth.completeDeviceLogin, {
+      challengeId,
+      response,
+    })
+    return mapAuthResult(data)
   }
 
   async signUp(input: SignUpInput): Promise<AuthOutcome> {
