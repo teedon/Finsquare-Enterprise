@@ -7,11 +7,21 @@ export const endpoints = {
     verifyPasswordResetOtp: "/auth/verify-reset-otp",
     resendPasswordResetOtp: "/auth/resend-reset-otp",
     resetPassword: "/auth/reset-password",
+    completeDeviceLogin: "/auth/device/verify",
     // No logout endpoint exists on the MFI backend: the JWT is stateless, so sign-out is client-side only.
   },
   mfiSecurity: {
     twoFactorStatus: "/security/2fa",
     requestTwoFactorCode: "/security/2fa/challenges",
+    devices: "/security/devices",
+    deviceRegistrationOptions: "/security/devices/registration/options",
+    deviceRegistrationVerify: "/security/devices/registration/verify",
+    deviceApprovalOptions: (deviceId: string) =>
+      `/security/devices/${encodeURIComponent(deviceId)}/approval/options`,
+    deviceApprovalVerify: (deviceId: string) =>
+      `/security/devices/${encodeURIComponent(deviceId)}/approval/verify`,
+    deviceRevoke: (deviceId: string) =>
+      `/security/devices/${encodeURIComponent(deviceId)}`,
   },
   /** MFI portfolio statistics backing the overview dashboard. */
   dashboard: "/dashboard",

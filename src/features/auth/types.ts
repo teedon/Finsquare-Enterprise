@@ -1,3 +1,4 @@
+import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser"
 import type { CommunityMembership } from "@/features/communities/types"
 
 export interface SignInCredentials {
@@ -5,6 +6,11 @@ export interface SignInCredentials {
   password: string
   /** Required when the staff member belongs to more than one institution. */
   communityId?: string
+}
+
+export interface DeviceVerificationChallenge {
+  challengeId: string
+  options: PublicKeyCredentialRequestOptionsJSON
 }
 
 /** The signed-in identity shown in the shell. Not persisted — the session ends on reload. */
@@ -28,10 +34,11 @@ export interface AuthResult {
 export type AuthOutcome =
   | { status: "signed-in"; result: AuthResult }
   | { status: "needs-selection"; communities: CommunityMembership[] }
+  | { status: "needs-device-verification"; challenge: DeviceVerificationChallenge }
 
 /** What `useAuth().signIn` reports to the login screen. */
 export type LoginOutcome =
-  | { needsSelection: false }
+  | { needsSelection: false; deviceVerification?: DeviceVerificationChallenge }
   | { needsSelection: true; communities: CommunityMembership[] }
 
 /** What onboarding collects to create a new workspace (self-service registration). */

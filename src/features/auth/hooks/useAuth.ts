@@ -1,8 +1,17 @@
 import { useState } from "react"
+import { startAuthentication } from "@simplewebauthn/browser"
 import { useWorkspace } from "@/app/providers/WorkspaceProvider"
-import { getUserErrorMessage } from "@/lib/errors/get-user-message"
+import {
+  getDeviceVerificationErrorMessage,
+  getUserErrorMessage,
+} from "@/lib/errors/get-user-message"
 import { authService } from "../services/auth.service"
-import type { LoginOutcome, SignInCredentials, SignUpInput } from "../types"
+import type {
+  DeviceVerificationChallenge,
+  LoginOutcome,
+  SignInCredentials,
+  SignUpInput,
+} from "../types"
 
 /** Sign in and out of the workspace. The session lives in `WorkspaceProvider`, so it is not persisted. */
 export function useAuth() {
@@ -20,6 +29,9 @@ export function useAuth() {
       if (outcome.status === "needs-selection") {
         return { needsSelection: true, communities: outcome.communities }
       }
+      if (outcome.status === "needs-device-verification") {
+        return { needsSelection: false, deviceVerification: outcome.challenge }
+      }
       dispatch({ type: "auth/signed-in", value: outcome.result.session })
       if (outcome.result.memberships.length) {
         dispatch({ type: "communities/synced", value: outcome.result.memberships })
@@ -33,13 +45,37 @@ export function useAuth() {
     }
   }
 
+  /** Completes the password step with an assertion from a registered, device-bound passkey. */
+  const verifyDevice = async (
+    challenge: DeviceVerificationChallenge,
+  ): Promise<boolean> => {
+    setPending(true)
+    setError("")
+    try {
+      const assertion = await startAuthentication({ optionsJSON: challenge.options })
+      const result = await authService.completeDeviceLogin(challenge, assertion)
+      dispatch({ type: "auth/signed-in", value: result.session })
+      if (result.memberships.length) {
+        dispatch({ type: "communities/synced", value: result.memberships })
+      }
+      return true
+    } catch (cause) {
+      setError(getDeviceVerificationErrorMessage(cause))
+      return false
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const clearError = () => setError("")
+
   /** Self-service registration: creates the workspace and signs the new owner in. */
   const signUp = async (input: SignUpInput): Promise<boolean> => {
     setPending(true)
     setError("")
     try {
       const outcome = await authService.signUp(input)
-      if (outcome.status === "needs-selection") return false
+      if (outcome.status !== "signed-in") return false
       dispatch({ type: "auth/signed-in", value: outcome.result.session })
       if (outcome.result.memberships.length) {
         dispatch({ type: "communities/synced", value: outcome.result.memberships })
@@ -75,5 +111,16 @@ export function useAuth() {
     dispatch({ type: "auth/signed-out" })
   }
 
-  return { signIn, signUp, signOut, changePassword, pending, error, changingPassword, changePasswordError }
+  return {
+    signIn,
+    verifyDevice,
+    clearError,
+    signUp,
+    signOut,
+    changePassword,
+    pending,
+    error,
+    changingPassword,
+    changePasswordError,
+  }
 }

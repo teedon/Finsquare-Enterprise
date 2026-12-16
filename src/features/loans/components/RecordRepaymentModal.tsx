@@ -35,7 +35,7 @@ export function RecordRepaymentModal({ ctx, loanId, onClose }: { ctx: LoanCtx; l
       }, { timeoutMs: 35_000 })
       setChallengeId(result.challengeId)
       setTwoFactorCode("")
-      setTwoFactorDestination(result.destination)
+      setTwoFactorDestination(result.destination ?? "")
       setTwoFactorMethod(result.method ?? "EMAIL")
     } catch (error) {
       setTwoFactorError(error instanceof Error ? error.message : "Could not send the verification code")

@@ -3,7 +3,14 @@ import { env } from "@/app/config/env"
 import { ApiAuthRepository } from "../repositories/api-auth.repository"
 import { MockAuthRepository } from "../repositories/mock-auth.repository"
 import type { AuthRepository } from "../repositories/auth.repository"
-import type { AuthOutcome, SignInCredentials, SignUpInput } from "../types"
+import type { AuthenticationResponseJSON } from "@simplewebauthn/browser"
+import type {
+  AuthOutcome,
+  AuthResult,
+  DeviceVerificationChallenge,
+  SignInCredentials,
+  SignUpInput,
+} from "../types"
 
 const repository: AuthRepository = env.VITE_ENABLE_MOCKS ? new MockAuthRepository() : new ApiAuthRepository()
 
@@ -55,6 +62,16 @@ export const authService = {
       persistToken(accessToken)
     }
     return outcome
+  },
+
+  async completeDeviceLogin(
+    challenge: DeviceVerificationChallenge,
+    response: AuthenticationResponseJSON,
+  ): Promise<AuthResult> {
+    const result = await repository.completeDeviceLogin(challenge.challengeId, response)
+    accessToken = result.accessToken
+    persistToken(accessToken)
+    return result
   },
 
   async signUp(input: SignUpInput): Promise<AuthOutcome> {

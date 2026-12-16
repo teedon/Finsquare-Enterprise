@@ -164,7 +164,7 @@ export default function WalletSettlementPage({ notify }: { notify: (message: str
         setTwoFactorChallengeId(result.challengeId)
         setTwoFactorResourceRef(resourceRef)
         setTwoFactorCode("")
-        setTwoFactorDestination(result.destination)
+        setTwoFactorDestination(result.destination ?? "")
         setTwoFactorMethod(result.method ?? "EMAIL")
         notify(result.method === "AUTHENTICATOR" ? "Enter the current code from your authenticator app" : `Verification code sent to ${result.destination}`)
       } catch (error) {
