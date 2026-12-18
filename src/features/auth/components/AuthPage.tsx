@@ -4,7 +4,7 @@ import Brand, { BrandMark } from "@/components/layout/Brand"
 import { validate, type FieldErrors } from "@/lib/validation/zod"
 import { ArrowRight } from "@/icons"
 import type { CommunityMembership } from "@/features/communities/types"
-import type { DeviceVerificationChallenge } from "../types"
+import type { DeviceVerificationChallenge, EmailOtpChallenge } from "../types"
 import { loginSchema } from "../schemas/auth.schema"
 import { useAuth } from "../hooks/useAuth"
 import { authService } from "../services/auth.service"
@@ -18,12 +18,15 @@ import { authService } from "../services/auth.service"
  * picks which one to enter.
  */
 export default function AuthPage({ onSignUp }: { onSignUp: () => void }) {
-  const { signIn, verifyDevice, clearError, pending, error } = useAuth()
+  const { signIn, verifyDevice, verifyEmailOtp, resendEmailOtp, clearError, pending, error } = useAuth()
   const [credentials, setCredentials] = useState({ email: "", password: "" })
   const [errors, setErrors] = useState<FieldErrors>({})
   const [selecting, setSelecting] = useState(false)
   const [communities, setCommunities] = useState<CommunityMembership[]>([])
   const [deviceChallenge, setDeviceChallenge] = useState<DeviceVerificationChallenge | null>(null)
+  const [emailOtpChallenge, setEmailOtpChallenge] = useState<EmailOtpChallenge | null>(null)
+  const [emailOtp, setEmailOtp] = useState("")
+  const [emailOtpMessage, setEmailOtpMessage] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [recovering, setRecovering] = useState(false)
   const [resetStep, setResetStep] = useState<"request" | "verify" | "password">("request")
@@ -48,8 +51,17 @@ export default function AuthPage({ onSignUp }: { onSignUp: () => void }) {
     if (outcome.needsSelection) {
       setCommunities(outcome.communities)
       setSelecting(true)
+    } else if (outcome.emailOtp) {
+      setEmailOtpChallenge(outcome.emailOtp)
+      setDeviceChallenge(null)
+      setSelecting(false)
+      setCommunities([])
+      setEmailOtp("")
+      setEmailOtpMessage("")
+      setCredentials((current) => ({ ...current, password: "" }))
     } else if (outcome.deviceVerification) {
       setDeviceChallenge(outcome.deviceVerification)
+      setEmailOtpChallenge(null)
       setSelecting(false)
       setCommunities([])
       setCredentials((current) => ({ ...current, password: "" }))
@@ -64,16 +76,47 @@ export default function AuthPage({ onSignUp }: { onSignUp: () => void }) {
     })
     if (outcome.needsSelection) {
       setCommunities(outcome.communities)
+    } else if (outcome.emailOtp) {
+      setEmailOtpChallenge(outcome.emailOtp)
+      setDeviceChallenge(null)
+      setSelecting(false)
+      setCommunities([])
+      setEmailOtp("")
+      setEmailOtpMessage("")
+      setCredentials((current) => ({ ...current, password: "" }))
     } else if (outcome.deviceVerification) {
       setDeviceChallenge(outcome.deviceVerification)
+      setEmailOtpChallenge(null)
       setSelecting(false)
       setCommunities([])
       setCredentials((current) => ({ ...current, password: "" }))
     }
   }
 
+  const submitEmailOtp = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!emailOtpChallenge || !/^\d{6}$/.test(emailOtp)) return
+    const verified = await verifyEmailOtp(emailOtpChallenge, emailOtp)
+    if (verified) {
+      setEmailOtpChallenge(null)
+      setEmailOtp("")
+    }
+  }
+
+  const resendEmailOtpCode = async () => {
+    if (!emailOtpChallenge) return
+    const next = await resendEmailOtp(emailOtpChallenge.challengeId)
+    if (!next) return
+    setEmailOtpChallenge(next)
+    setEmailOtp("")
+    setEmailOtpMessage(`A new code was sent to ${next.destination ?? "your email"}.`)
+  }
+
   const resetToLogin = () => {
     setDeviceChallenge(null)
+    setEmailOtpChallenge(null)
+    setEmailOtp("")
+    setEmailOtpMessage("")
     setSelecting(false)
     setCommunities([])
     clearError()
@@ -311,6 +354,52 @@ export default function AuthPage({ onSignUp }: { onSignUp: () => void }) {
                 </form>
               )}
             </section>
+          ) : emailOtpChallenge ? (
+            <div className="onb-community-picker">
+              <p className="onb-community-picker-note">
+                We sent a 6-digit verification code to {emailOtpChallenge.destination ?? "your email"}. Enter it to finish signing in.
+              </p>
+              {emailOtpMessage && (
+                <p className="form-success" role="status">
+                  {emailOtpMessage}
+                </p>
+              )}
+              {error && (
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <form onSubmit={submitEmailOtp} noValidate>
+                <Field
+                  label="6-digit verification code"
+                  type="text"
+                  value={emailOtp}
+                  placeholder="123456"
+                  onChange={(value) => setEmailOtp(value.replace(/\D/g, "").slice(0, 6))}
+                />
+                <div className="onb-actions">
+                  <button
+                    type="button"
+                    className="onb-link"
+                    disabled={pending}
+                    onClick={() => void resendEmailOtpCode()}
+                  >
+                    Resend code
+                  </button>
+                  <Button type="submit" disabled={pending || emailOtp.length !== 6}>
+                    {pending ? "Verifying…" : "Verify code"} <ArrowRight size={14} />
+                  </Button>
+                </div>
+                <button
+                  type="button"
+                  className="onb-link onb-recovery-back"
+                  disabled={pending}
+                  onClick={resetToLogin}
+                >
+                  Back to log in
+                </button>
+              </form>
+            </div>
           ) : deviceChallenge ? (
             <div className="onb-community-picker">
               <p className="onb-community-picker-note">

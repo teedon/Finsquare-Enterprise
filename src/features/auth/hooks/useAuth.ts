@@ -8,6 +8,7 @@ import {
 import { authService } from "../services/auth.service"
 import type {
   DeviceVerificationChallenge,
+  EmailOtpChallenge,
   LoginOutcome,
   SignInCredentials,
   SignUpInput,
@@ -31,6 +32,9 @@ export function useAuth() {
       }
       if (outcome.status === "needs-device-verification") {
         return { needsSelection: false, deviceVerification: outcome.challenge }
+      }
+      if (outcome.status === "needs-email-otp") {
+        return { needsSelection: false, emailOtp: outcome.challenge }
       }
       dispatch({ type: "auth/signed-in", value: outcome.result.session })
       if (outcome.result.memberships.length) {
@@ -62,6 +66,43 @@ export function useAuth() {
     } catch (cause) {
       setError(getDeviceVerificationErrorMessage(cause))
       return false
+    } finally {
+      setPending(false)
+    }
+  }
+
+  /** Completes the second factor with the six-digit code emailed to the staff member. */
+  const verifyEmailOtp = async (
+    challenge: EmailOtpChallenge,
+    code: string,
+  ): Promise<boolean> => {
+    setPending(true)
+    setError("")
+    try {
+      const result = await authService.verifyLoginEmailOtp(challenge, code)
+      dispatch({ type: "auth/signed-in", value: result.session })
+      if (result.memberships.length) {
+        dispatch({ type: "communities/synced", value: result.memberships })
+      }
+      return true
+    } catch (cause) {
+      setError(getUserErrorMessage(cause))
+      return false
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const resendEmailOtp = async (
+    challengeId: string,
+  ): Promise<EmailOtpChallenge | null> => {
+    setPending(true)
+    setError("")
+    try {
+      return await authService.resendLoginEmailOtp(challengeId)
+    } catch (cause) {
+      setError(getUserErrorMessage(cause))
+      return null
     } finally {
       setPending(false)
     }
@@ -114,6 +155,8 @@ export function useAuth() {
   return {
     signIn,
     verifyDevice,
+    verifyEmailOtp,
+    resendEmailOtp,
     clearError,
     signUp,
     signOut,

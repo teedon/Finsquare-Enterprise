@@ -8,6 +8,8 @@ export const endpoints = {
     resendPasswordResetOtp: "/auth/resend-reset-otp",
     resetPassword: "/auth/reset-password",
     completeDeviceLogin: "/auth/device/verify",
+    verifyLoginEmailOtp: "/auth/email-otp/verify",
+    resendLoginEmailOtp: "/auth/email-otp/resend",
     // No logout endpoint exists on the MFI backend: the JWT is stateless, so sign-out is client-side only.
   },
   mfiSecurity: {

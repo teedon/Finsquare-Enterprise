@@ -89,4 +89,75 @@ describe("ApiAuthRepository device verification", () => {
     expect(result.accessToken).toBe("staff-token")
     expect(result.session.email).toBe("owner@example.com")
   })
+
+  it("returns an email OTP challenge when login requires the second factor", async () => {
+    api.post.mockResolvedValueOnce({
+      requiresEmailOtp: true,
+      challengeId: "otp-challenge-12345678901234567890",
+      destination: "o***@example.com",
+      expiresInSeconds: 300,
+    })
+
+    const outcome = await new ApiAuthRepository().signIn({
+      email: "owner@example.com",
+      password: "secret123",
+    })
+
+    expect(outcome.status).toBe("needs-email-otp")
+    if (outcome.status !== "needs-email-otp") return
+    expect(outcome.challenge).toEqual({
+      challengeId: "otp-challenge-12345678901234567890",
+      destination: "o***@example.com",
+      expiresInSeconds: 300,
+    })
+  })
+
+  it("rejects an email OTP challenge without a challenge id", async () => {
+    api.post.mockResolvedValueOnce({
+      requiresEmailOtp: true,
+      challengeId: "",
+    })
+
+    await expect(
+      new ApiAuthRepository().signIn({ email: "owner@example.com", password: "secret123" }),
+    ).rejects.toThrow(/invalid email verification/i)
+  })
+
+  it("submits the emailed code and resends through the login OTP endpoints", async () => {
+    api.post.mockResolvedValueOnce({
+      token: "staff-token",
+      mustChangePassword: false,
+      user: {
+        email: "owner@example.com",
+        fullName: "Owner",
+        mfiRole: "OWNER",
+      },
+      community: { id: "community-1", name: "Cooperative", enabledFeatures: ["LOAN"] },
+    })
+
+    const result = await new ApiAuthRepository().verifyLoginEmailOtp(
+      "otp-challenge-12345678901234567890",
+      "123456",
+    )
+
+    expect(api.post).toHaveBeenCalledWith("/auth/email-otp/verify", {
+      challengeId: "otp-challenge-12345678901234567890",
+      code: "123456",
+    })
+    expect(result.accessToken).toBe("staff-token")
+
+    api.post.mockResolvedValueOnce({
+      requiresEmailOtp: true,
+      challengeId: "otp-challenge-12345678901234567890",
+      destination: "o***@example.com",
+      expiresInSeconds: 300,
+    })
+    const resent = await new ApiAuthRepository().resendLoginEmailOtp(
+      "otp-challenge-12345678901234567890",
+    )
+    expect(api.post).toHaveBeenCalledWith("/auth/email-otp/resend", {
+      challengeId: "otp-challenge-12345678901234567890",
+    })
+    expect(resent.destination).toBe("o***@example.com")
+  })
 })

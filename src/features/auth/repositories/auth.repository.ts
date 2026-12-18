@@ -1,5 +1,5 @@
 import type { AuthenticationResponseJSON } from "@simplewebauthn/browser"
-import type { AuthOutcome, AuthResult, SignInCredentials, SignUpInput } from "../types"
+import type { AuthOutcome, AuthResult, EmailOtpChallenge, SignInCredentials, SignUpInput } from "../types"
 
 /**
  * Authentication boundary.
@@ -14,6 +14,8 @@ export interface AuthRepository {
     challengeId: string,
     response: AuthenticationResponseJSON,
   ): Promise<AuthResult>
+  verifyLoginEmailOtp(challengeId: string, code: string): Promise<AuthResult>
+  resendLoginEmailOtp(challengeId: string): Promise<EmailOtpChallenge>
   signUp(input: SignUpInput): Promise<AuthOutcome>
   signOut(): Promise<void>
   /** Sets a new password for the signed-in staff member; used by the forced-change gate. */

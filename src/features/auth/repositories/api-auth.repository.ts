@@ -9,6 +9,7 @@ import type {
   AuthOutcome,
   AuthResult,
   DeviceVerificationChallenge,
+  EmailOtpChallenge,
   Session,
   SignInCredentials,
   SignUpInput,
@@ -64,6 +65,24 @@ interface MfiDeviceVerificationData {
   options: PublicKeyCredentialRequestOptionsJSON
 }
 
+interface MfiEmailOtpData {
+  requiresEmailOtp: true
+  challengeId: string
+  destination?: string | null
+  expiresInSeconds?: number
+}
+
+function assertEmailOtpChallenge(data: MfiEmailOtpData): EmailOtpChallenge {
+  if (!data.challengeId || typeof data.challengeId !== "string") {
+    throw new Error("The server returned an invalid email verification challenge.")
+  }
+  return {
+    challengeId: data.challengeId,
+    destination: data.destination ?? null,
+    expiresInSeconds: data.expiresInSeconds,
+  }
+}
+
 function assertDeviceChallenge(data: MfiDeviceVerificationData): DeviceVerificationChallenge {
   if (!data.challengeId || typeof data.challengeId !== "string") {
     throw new Error("The server returned an invalid device verification challenge.")
@@ -115,7 +134,10 @@ function mapAuthResult(data: MfiLoginData): AuthResult {
 export class ApiAuthRepository implements AuthRepository {
   async signIn(credentials: SignInCredentials): Promise<AuthOutcome> {
     const response = await apiClient.post<
-      MfiLoginData | MfiCommunitySelectionData | MfiDeviceVerificationData
+      | MfiLoginData
+      | MfiCommunitySelectionData
+      | MfiDeviceVerificationData
+      | MfiEmailOtpData
     >(endpoints.auth.login, {
       email: credentials.email,
       password: credentials.password,
@@ -126,6 +148,13 @@ export class ApiAuthRepository implements AuthRepository {
       return {
         status: "needs-device-verification",
         challenge: assertDeviceChallenge(response),
+      }
+    }
+
+    if ("requiresEmailOtp" in response && response.requiresEmailOtp) {
+      return {
+        status: "needs-email-otp",
+        challenge: assertEmailOtpChallenge(response),
       }
     }
 
@@ -150,6 +179,21 @@ export class ApiAuthRepository implements AuthRepository {
       response,
     })
     return mapAuthResult(data)
+  }
+
+  async verifyLoginEmailOtp(challengeId: string, code: string): Promise<AuthResult> {
+    const data = await apiClient.post<MfiLoginData>(endpoints.auth.verifyLoginEmailOtp, {
+      challengeId,
+      code,
+    })
+    return mapAuthResult(data)
+  }
+
+  async resendLoginEmailOtp(challengeId: string): Promise<EmailOtpChallenge> {
+    const data = await apiClient.post<MfiEmailOtpData>(endpoints.auth.resendLoginEmailOtp, {
+      challengeId,
+    })
+    return assertEmailOtpChallenge(data)
   }
 
   async signUp(input: SignUpInput): Promise<AuthOutcome> {

@@ -1,6 +1,6 @@
 import type { AuthRepository } from "./auth.repository"
 import type { AuthenticationResponseJSON } from "@simplewebauthn/browser"
-import type { AuthOutcome, AuthResult, SignInCredentials, SignUpInput } from "../types"
+import type { AuthOutcome, AuthResult, EmailOtpChallenge, SignInCredentials, SignUpInput } from "../types"
 
 /** `ada.okoye@example.com` → `Ada Okoye`, so a returning user still sees a sensible name. */
 export function nameFromEmail(email: string): string {
@@ -44,6 +44,17 @@ export class MockAuthRepository implements AuthRepository {
     void challengeId
     void response
     throw new Error("Device verification is not available in mock mode.")
+  }
+
+  async verifyLoginEmailOtp(challengeId: string, code: string): Promise<AuthResult> {
+    void challengeId
+    void code
+    throw new Error("Email verification is not available in mock mode.")
+  }
+
+  async resendLoginEmailOtp(challengeId: string): Promise<EmailOtpChallenge> {
+    void challengeId
+    throw new Error("Email verification is not available in mock mode.")
   }
 
   async signUp(input: SignUpInput): Promise<AuthOutcome> {

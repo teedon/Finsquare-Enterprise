@@ -8,6 +8,7 @@ import type {
   AuthOutcome,
   AuthResult,
   DeviceVerificationChallenge,
+  EmailOtpChallenge,
   SignInCredentials,
   SignUpInput,
 } from "../types"
@@ -72,6 +73,17 @@ export const authService = {
     accessToken = result.accessToken
     persistToken(accessToken)
     return result
+  },
+
+  async verifyLoginEmailOtp(challenge: EmailOtpChallenge, code: string): Promise<AuthResult> {
+    const result = await repository.verifyLoginEmailOtp(challenge.challengeId, code)
+    accessToken = result.accessToken
+    persistToken(accessToken)
+    return result
+  },
+
+  async resendLoginEmailOtp(challengeId: string): Promise<EmailOtpChallenge> {
+    return repository.resendLoginEmailOtp(challengeId)
   },
 
   async signUp(input: SignUpInput): Promise<AuthOutcome> {

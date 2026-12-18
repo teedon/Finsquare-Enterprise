@@ -13,6 +13,12 @@ export interface DeviceVerificationChallenge {
   options: PublicKeyCredentialRequestOptionsJSON
 }
 
+export interface EmailOtpChallenge {
+  challengeId: string
+  destination?: string | null
+  expiresInSeconds?: number
+}
+
 /** The signed-in identity shown in the shell. Not persisted — the session ends on reload. */
 export interface Session {
   email: string
@@ -35,10 +41,15 @@ export type AuthOutcome =
   | { status: "signed-in"; result: AuthResult }
   | { status: "needs-selection"; communities: CommunityMembership[] }
   | { status: "needs-device-verification"; challenge: DeviceVerificationChallenge }
+  | { status: "needs-email-otp"; challenge: EmailOtpChallenge }
 
 /** What `useAuth().signIn` reports to the login screen. */
 export type LoginOutcome =
-  | { needsSelection: false; deviceVerification?: DeviceVerificationChallenge }
+  | {
+      needsSelection: false
+      deviceVerification?: DeviceVerificationChallenge
+      emailOtp?: EmailOtpChallenge
+    }
   | { needsSelection: true; communities: CommunityMembership[] }
 
 /** What onboarding collects to create a new workspace (self-service registration). */
