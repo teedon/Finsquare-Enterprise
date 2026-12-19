@@ -1,5 +1,6 @@
 import { env } from "@/app/config/env"
 import { getAccessToken } from "@/services/api"
+import { getOrCreateDeviceId } from "@/services/api/device-id"
 
 export interface SignedUploadParams {
   cloudName: string
@@ -32,11 +33,13 @@ export interface CloudinaryUploadOptions {
 const SIGNATURE_PATH = "/api/v1/upload/signature"
 
 async function requestSignature(folder: string | undefined, accessToken: string): Promise<SignedUploadParams> {
+  const deviceId = getOrCreateDeviceId()
   const response = await fetch(`${env.VITE_API_URL}${SIGNATURE_PATH}`, {
     method: "POST",
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
+      ...(deviceId ? { "X-Device-Id": deviceId } : {}),
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(folder ? { folder } : {}),

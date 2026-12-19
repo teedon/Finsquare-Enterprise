@@ -1,4 +1,5 @@
 import { env } from "@/app/config/env"
+import { getOrCreateDeviceId } from "./device-id"
 import { ApiError, type RequestOptions } from "./types"
 
 export interface ApiClient {
@@ -72,12 +73,14 @@ async function request<T>(
 
   try {
     const accessToken = await accessTokenProvider()
+    const deviceId = getOrCreateDeviceId()
     const response = await fetch(`${env.VITE_API_URL}${env.VITE_API_PREFIX}${path}`, {
       ...options,
       signal: controller.signal,
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
+        ...(deviceId ? { "X-Device-Id": deviceId } : {}),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...options.headers,
       },
